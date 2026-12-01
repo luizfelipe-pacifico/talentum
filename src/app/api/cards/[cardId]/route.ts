@@ -1,6 +1,6 @@
 import { db } from '@/server/db';
-import { fail, guardWithProfile, isDenied, ok, readJson } from '@/server/http';
-import { cardPatchSchema, isUniqueViolation, loadCardDetail } from '@/server/card-store';
+import { fail, guardWithProfile, isDenied, ok, prismaFailure, readJson } from '@/server/http';
+import { cardPatchSchema, loadCardDetail } from '@/server/card-store';
 
 /* Um cartão: detalhe, edição, desativação e remoção.
 
@@ -57,10 +57,10 @@ export async function PATCH(request: Request, context: Context) {
     });
     return ok({ card: updated });
   } catch (error) {
-    if (isUniqueViolation(error)) {
-      return fail('CARD_ALREADY_EXISTS', 'Já existe um cartão com esse apelido.', 409);
-    }
-    return fail('CARD_FAILED', 'O cartão não pôde ser alterado.', 500);
+    return prismaFailure(error, {
+      conflict: { code: 'CARD_ALREADY_EXISTS', message: 'Já existe um cartão com esse apelido. Escolha outro apelido.' },
+      notFound: { code: 'CARD_NOT_FOUND', message: 'O cartão informado não existe.' },
+    });
   }
 }
 

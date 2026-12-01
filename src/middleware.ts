@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { bodyVerdict } from '@/server/body-limits';
+import { errorParts } from '@/server/error-response';
 import { localContentSecurityPolicy } from '@/server/csp';
 import { isLoopbackHost } from '@/server/local-host';
 
@@ -14,20 +15,21 @@ import { isLoopbackHost } from '@/server/local-host';
 export function middleware(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith('/api/')) {
     if (!isLoopbackHost(request.headers.get('host'))) {
-      return NextResponse.json(
-        { error: { code: 'HOST_NOT_ALLOWED', message: 'A solicitação não pôde ser concluída.' } },
-        { status: 403, headers: { 'Cache-Control': 'no-store' } },
-      );
+      const refused = errorParts('HOST_NOT_ALLOWED', 'A solicitação não pôde ser concluída.');
+      return NextResponse.json(refused.body, { status: 403, headers: refused.headers });
     }
     // O tamanho declarado decide antes de o Next terminar de receber o corpo.
     const verdict = bodyVerdict(request.method, request.nextUrl.pathname, request.headers.get('content-length'));
     if (!verdict.ok) {
-      return NextResponse.json(
-        { error: { code: verdict.code, message: verdict.status === 413 ? 'O envio excede o tamanho máximo aceito.' : 'O envio não informou o tamanho do conteúdo.' } },
-        { status: verdict.status, headers: { 'Cache-Control': 'no-store', Connection: 'close' } },
-      );
+      const refused = errorParts(verdict.code, verdict.status === 413 ? 'O envio excede o tamanho máximo aceito.' : 'O envio não informou o tamanho do conteúdo.');
+      return NextResponse.json(refused.body, { status: verdict.status, headers: { ...refused.headers, Connection: 'close' } });
     }
-    return NextResponse.next();
+    // Nenhuma resposta da API local vai para cache, nem a de erro: uma rota que
+    // esqueça o cabeçalho continua coberta (docs/SECURITY.md, item 7).
+    // tests/regression/local-api-error-without-no-store.test.mjs
+    const response = NextResponse.next();
+    response.headers.set('Cache-Control', 'no-store');
+    return response;
   }
 
   const nonce = btoa(crypto.randomUUID());

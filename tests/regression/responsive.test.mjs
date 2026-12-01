@@ -49,7 +49,7 @@ test('o botão de menu controla a gaveta e a gaveta fechada sai do teclado', asy
 });
 
 test('o cabeçalho cabe em uma linha no celular', () => {
-  const phone = mediaBlocks('(max-width: 600px)');
+  const phone = mediaBlocks('(max-width: 599.98px)');
   assert.match(phone, /\.topbar \{[^}]*flex-wrap: nowrap/);
   assert.match(phone, /\.page-context \{[^}]*display: none/);
   assert.match(phone, /\.btn-label \{[^}]*display: none/);

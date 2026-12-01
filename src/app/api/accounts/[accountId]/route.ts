@@ -40,7 +40,7 @@ export async function GET(request: Request, context: Context) {
       balanceSnapshots: {
         orderBy: { capturedAt: 'desc' },
         take: 12,
-        select: { id: true, balanceCents: true, capturedAt: true, importBatchId: true },
+        select: { id: true, balanceCents: true, capturedAt: true, source: true },
       },
       pixIdentifiers: {
         orderBy: { createdAt: 'asc' },
@@ -70,11 +70,12 @@ export async function GET(request: Request, context: Context) {
       // Ausência de saldo é declarada, nunca convertida em zero.
       balanceCents: snapshots[0] ? snapshots[0].balanceCents.toString() : null,
       balanceCapturedAt: snapshots[0] ? snapshots[0].capturedAt.toISOString() : null,
+      balanceSource: snapshots[0]?.source ?? null,
       balanceHistory: snapshots.map((snapshot) => ({
         id: snapshot.id,
         balanceCents: snapshot.balanceCents.toString(),
         capturedAt: snapshot.capturedAt.toISOString(),
-        fromImport: snapshot.importBatchId !== null,
+        source: snapshot.source,
       })),
       pixIdentifiers: account.pixIdentifiers,
     },

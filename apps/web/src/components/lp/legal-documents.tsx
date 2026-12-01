@@ -51,9 +51,12 @@ export function TermsDocument() {
       <p>
         Sugestões, comentários e votos publicados na comunidade ficam visíveis para qualquer pessoa, junto com o seu nome
         público. Você pode alterar o nome público em Minha conta. Não publique dados pessoais, financeiros ou de terceiros.
-        Conteúdo que viole estes Termos pode ser ocultado pela moderação, e cada decisão fica registrada. Quem discordar
-        de uma decisão pode abrir uma issue no repositório oficial pedindo revisão; um procedimento formal de recurso
-        ainda não existe.
+        O que pode ser publicado, o que a moderação remove e como ela decide estão nas{' '}
+        <a href="/comunidade/regras">Regras da comunidade</a>, que integram estes Termos. Conteúdo que viole estes Termos
+        ou as Regras pode ser ocultado ou excluído pela moderação; cada decisão fica registrada com a regra citada e o
+        motivo, e quem escreveu o conteúdo os vê em Decisões sobre o seu conteúdo. Quem discordar de uma decisão pode
+        pedir uma revisão por decisão, em até 30 dias, pelo mesmo lugar; a moderação responde com o resultado e o
+        motivo.
       </p>
       <p>É vedado, entre outras condutas:</p>
       <ul>
@@ -144,9 +147,19 @@ const STORED: Row[] = [
     prazo: 'Apagadas 30 dias depois de vencidas',
   },
   {
-    data: 'Sugestões, comentários, votos e denúncias que você envia à comunidade, e as decisões de moderação sobre eles',
+    data: 'Sugestões, comentários, votos e denúncias que você envia à comunidade, e as decisões de moderação sobre eles, com a regra citada e o motivo',
     finalidade: 'Funcionamento e moderação da comunidade',
     prazo: 'Enquanto publicados; ao excluir a conta, o texto é apagado e o lugar aparece como conteúdo removido',
+  },
+  {
+    data: 'Texto de uma sugestão ou comentário excluído pela moderação',
+    finalidade: 'Permitir a revisão da decisão, se você pedir',
+    prazo: 'Apagado 30 dias depois da exclusão (ou ao fim da revisão, se ela mantiver a decisão); na hora, se você excluir a conta',
+  },
+  {
+    data: 'Pedido de revisão de uma decisão da moderação e a resposta dela',
+    finalidade: 'Analisar o pedido e informar o resultado a você',
+    prazo: 'Apagados 180 dias depois da resposta; na hora, se você excluir a conta',
   },
   {
     data: 'Eventos de segurança (por exemplo, reuso de token ou falha de entrada), sem IP, e-mail ou token',
@@ -190,6 +203,11 @@ export function PrivacyDocument() {
         aplicativo ficam <strong>somente no seu computador</strong>. Eles não são enviados ao site, ao banco da nuvem nem a
         serviços de inteligência artificial. A lista de notícias do aplicativo é pública e igual para todos; qualquer
         ajuste dela ao seu perfil acontece no próprio dispositivo.
+      </p>
+      <p>
+        Desinstalar o Talentum não apaga esses dados: o banco cifrado continua na pasta do seu usuário no sistema,
+        protegido pela sua senha, e volta a ser usado se você instalar o Talentum de novo. Para apagá-los, use{' '}
+        <strong>Apagar dados</strong>, em Perfil, Dados e backup, antes de desinstalar.
       </p>
 
       <h2>3. O que o banco da nuvem guarda</h2>

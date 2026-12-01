@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useApp } from '@/components/app-state';
 import { StateArt } from '@/components/state-art';
 import { CashFlowChart, CashProjectionChart } from '@/components/dashboard-charts';
@@ -55,7 +55,7 @@ function Card({ title, children }: { title: string; children: ReactNode }) {
 function Skeleton() {
   return (
     <div className="stack-lg" aria-busy="true" aria-live="polite">
-      <p className="sr-only">Consultando o banco local.</p>
+      <p className="sr-only">Consultando seus dados.</p>
       <section className="card card-lg">
         <span className="skeleton skeleton-eyebrow" />
         <span className="skeleton skeleton-hero" />
@@ -78,10 +78,10 @@ function ErrorState({ retry }: { retry: () => void }) {
   return (
     <section className="card card-lg empty error-state" role="alert">
       <StateArt name="falha-consulta" />
-      <h2 className="h-display">Não foi possível consultar o banco local</h2>
+      <h2 className="h-display">Não foi possível consultar seus dados</h2>
       <p className="muted">
-        Nenhum valor é exibido enquanto a consulta não responder. Um saldo mostrado agora seria uma
-        afirmação sem base.
+        Nada foi alterado. Nenhum valor aparece enquanto a consulta não responder, para não mostrar um
+        saldo sem confirmação.
       </p>
       <button type="button" className="btn btn-neutral" onClick={retry}>
         <i className="bi bi-arrow-clockwise" aria-hidden="true" />
@@ -98,7 +98,7 @@ function EmptyState({ onImport }: { onImport: () => void }) {
       <h2 className="h-display">Sua base financeira ainda está vazia</h2>
       <p className="muted">
         Importe um extrato ou cadastre sua posição atual. Nenhum valor é presumido: os indicadores
-        aparecem quando existirem dados gravados no banco local.
+        aparecem depois que houver dados salvos neste computador.
       </p>
       <div className="row-tight">
         <button type="button" className="btn btn-primary" onClick={onImport}>
@@ -199,6 +199,12 @@ function CategoryChart() {
         </tbody>
       </table>
 
+      {state.payload.accountsInOtherCurrency > 0 && (
+        <p className="small muted">
+          Só contas em real. {plural(state.payload.accountsInOtherCurrency, 'conta em outra moeda ficou', 'contas em outra moeda ficaram')} de
+          fora, porque somar moedas diferentes sem cotação daria um total falso.
+        </p>
+      )}
       {slices.some((slice) => slice.name === 'Sem categoria') && (
         <p className="small muted">
           Lançamentos sem categoria aparecem como grupo próprio para que a soma das barras continue
@@ -293,6 +299,76 @@ function Alerts({ alerts, onImport }: { alerts: DashboardAlert[]; onImport: () =
   );
 }
 
+/* "Entender o cálculo" (R-2 e P11): a conta do veredito, escrita com os números
+   e os termos da própria pessoa, a um toque do valor. Divulgação progressiva
+   como o "Ver detalhes" dos apps de banco: um botão com aria-expanded abre o
+   bloco logo abaixo, sem sair da tela (WAI-ARIA, padrão Disclosure). */
+function CalculationExplainer({ data }: { data: DashboardMetrics }) {
+  const [open, setOpen] = useState(false);
+  const regionId = useId();
+  const end = formatDay(data.period.end);
+  const balance = formatCents(data.balanceCents);
+  const committed = formatCents(data.committedCents);
+  const result = formatCents(data.riskFreeBalanceCents);
+  const accounts = plural(data.accountsWithKnownBalance, 'conta', 'contas');
+
+  return (
+    <div className="calc">
+      <button type="button" className="calc-toggle" aria-expanded={open} aria-controls={regionId} onClick={() => setOpen((current) => !current)}>
+        Entender o cálculo
+        <i className="bi bi-chevron-down" aria-hidden="true" />
+      </button>
+      <div id={regionId} className="calc-body" hidden={!open}>
+        <dl className="calc-steps">
+          <div className="calc-step">
+            <dt>Saldo em conta</dt>
+            <dd>
+              {balance.symbol} {balance.value}
+            </dd>
+            <p>
+              Soma do último saldo informado de {accounts} em real, mais os lançamentos confirmados depois
+              dele{data.balanceReferenceDate ? `. Saldo mais antigo usado: ${formatDay(data.balanceReferenceDate)}` : ''}.
+            </p>
+          </div>
+          <div className="calc-step">
+            <dt>
+              <span className="calc-op" aria-hidden="true">−</span>
+              <span className="sr-only">menos </span>
+              Já comprometido até {end}
+            </dt>
+            <dd>
+              {committed.symbol} {committed.value}
+            </dd>
+            <p>
+              {data.committedCount === 0
+                ? 'Nenhuma obrigação ou fatura de cartão em aberto vence até o fim do período.'
+                : `${plural(data.committedCount, 'obrigação ou fatura de cartão em aberto', 'obrigações e faturas de cartão em aberto')} com vencimento até ${end}, incluindo as vencidas que ainda não foram pagas.`}
+            </p>
+          </div>
+          <div className="calc-step calc-step-total">
+            <dt>
+              <span className="calc-op" aria-hidden="true">=</span>
+              <span className="sr-only">igual a </span>
+              Saldo Livre de Risco
+            </dt>
+            <dd>
+              {result.symbol} {result.value}
+            </dd>
+          </div>
+        </dl>
+        <p className="small muted">
+          Rendas previstas não entram: dinheiro que ainda não chegou não está disponível. Lançamentos que
+          aguardam conciliação também ficam de fora até serem confirmados.
+        </p>
+        <Link className="btn-link" href="/extratos/recorrencias">
+          Ver obrigações cadastradas
+          <i className="bi bi-arrow-right-short" aria-hidden="true" />
+        </Link>
+      </div>
+    </div>
+  );
+}
+
 function Metrics({ data, onImport }: { data: DashboardMetrics; onImport: () => void }) {
   const period = formatPeriod(data.period.start, data.period.end);
   const incomplete = data.accountsWithUnknownBalance > 0;
@@ -310,6 +386,7 @@ function Metrics({ data, onImport }: { data: DashboardMetrics; onImport: () => v
           {data.committedCount > 0 &&
             ` em ${data.committedCount} ${data.committedCount === 1 ? 'obrigação' : 'obrigações'}`}
         </p>
+        <CalculationExplainer data={data} />
         {data.committedEstimatedCount > 0 && (
           <p className="callout callout-info">
             <i className="bi bi-info-circle" aria-hidden="true" />
@@ -357,6 +434,12 @@ function Metrics({ data, onImport }: { data: DashboardMetrics; onImport: () => v
         <Card title="Gastos do mês">
           <Money cents={data.monthExpensesCents} />
           <Delta change={data.monthExpensesChange} label="no mesmo período do mês anterior" />
+          {data.spendingAccountsInOtherCurrency > 0 && (
+            <p className="small muted">
+              Só contas em real. {plural(data.spendingAccountsInOtherCurrency, 'conta em outra moeda ficou', 'contas em outra moeda ficaram')} de
+              fora deste valor e da média diária.
+            </p>
+          )}
         </Card>
 
         <Card title="Média diária">

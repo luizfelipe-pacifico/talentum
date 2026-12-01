@@ -3,9 +3,9 @@
    As mensagens não dizem qual fator falhou (senha, código do autenticador ou
    código de recuperação) e nunca citam caminho, arquivo ou detalhe interno. */
 
-import { NextResponse } from 'next/server';
+import type { NextResponse } from 'next/server';
 import { passwordProblemMessage } from '@/lib/password-policy';
-import { fail, NO_STORE } from '@/server/http';
+import { fail } from '@/server/http';
 import { MigrationError } from './migrations.ts';
 import { VaultError } from './service.ts';
 import { sessionCookie } from './session.ts';
@@ -29,10 +29,7 @@ export function vaultFailure(error: unknown): NextResponse {
     const message = error.code === 'WEAK_PASSWORD' && error.passwordProblem ? passwordProblemMessage(error.passwordProblem) : entry.message;
     if (!error.retryAfterSeconds) return fail(error.code, message, entry.status);
     // O corpo também leva o prazo, para a tela mostrar a contagem sem ler cabeçalho.
-    return NextResponse.json(
-      { error: { code: error.code, message, retryAfterSeconds: error.retryAfterSeconds } },
-      { status: entry.status, headers: { ...NO_STORE, 'Retry-After': String(error.retryAfterSeconds) } },
-    );
+    return fail(error.code, message, entry.status, { retryAfterSeconds: error.retryAfterSeconds }, { 'Retry-After': String(error.retryAfterSeconds) });
   }
   if (error instanceof MigrationError) {
     return fail('VAULT_DATABASE_UNAVAILABLE', 'Não foi possível preparar os dados deste computador. Nada foi apagado. Reinicie o Talentum e tente de novo.', 500);

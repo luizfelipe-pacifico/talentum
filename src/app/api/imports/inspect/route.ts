@@ -1,6 +1,6 @@
 import { db } from '@/server/db';
 import { fail, guardWithProfile, isDenied, ok } from '@/server/http';
-import { inspectStatement, previewOf } from '@/server/import/inspect';
+import { previewOf } from '@/server/import/inspect';
 import { inspectStatementFile } from '@/server/import/inspect-file';
 import { findSavedMapping } from '@/server/import/mapping-profiles';
 import { PARSE_TIMEOUT_MS } from '@/server/import/limits';
@@ -44,14 +44,14 @@ export async function POST(request: Request) {
 
      A busca só acontece quando a pessoa ainda não informou um mapeamento: uma
      escolha explícita na tela sempre vence o que está guardado. A segunda
-     leitura é o preço de manter `inspectStatement` puro, sem acesso ao banco —
-     e o arquivo é pequeno e limitado por teto. */
+     leitura é o preço de manter a inspeção pura, sem acesso ao banco — e o
+     arquivo é pequeno e limitado por teto. Ela também roda na thread isolada. */
   let appliedMapping: Awaited<ReturnType<typeof findSavedMapping>> = null;
   if (!upload.mapping) {
     appliedMapping = await findSavedMapping(guarded.profileId, inspection.headerSignature);
     if (appliedMapping) {
       try {
-        inspection = inspectStatement(upload.bytes, {
+        inspection = await inspectStatementFile(upload.bytes, {
           mapping: appliedMapping.mapping,
           dialect: { ...appliedMapping.dialect, ...upload.dialect },
           deadline,

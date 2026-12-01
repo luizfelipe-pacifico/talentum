@@ -213,6 +213,8 @@ type CashFlowPayload =
   | {
       hasProfile: true;
       coverageRanges: number;
+      /** Contas em outra moeda com lançamentos no período coberto, fora do gráfico (L-4). */
+      accountsInOtherCurrency: number;
       months: {
         month: string;
         incomeCents: string;
@@ -311,6 +313,14 @@ export function CashFlowChart() {
             {partial} {partial === 1 ? 'mês está' : 'meses estão'} com extrato parcial e {partial === 1 ? 'aparece' : 'aparecem'}{' '}
             esmaecido. Meio mês de extrato parece mês de gasto baixo.
           </span>
+        </p>
+      )}
+
+      {state.payload.accountsInOtherCurrency > 0 && (
+        <p className="small muted">
+          Só contas em real. {state.payload.accountsInOtherCurrency}{' '}
+          {state.payload.accountsInOtherCurrency === 1 ? 'conta em outra moeda ficou' : 'contas em outra moeda ficaram'} de fora,
+          porque somar moedas diferentes sem cotação daria um resultado falso.
         </p>
       )}
 

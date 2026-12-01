@@ -144,28 +144,34 @@ test('adiar vale 24 horas e só para a versão adiada', () => {
   assert.equal(isPostponed('lixo', '0.2.0', 1), false);
 });
 
-test('instalador com checksum divergente ou sem assinatura válida nunca é aprovado', () => {
+test('instalador com checksum divergente ou sem manifesto assinado válido nunca é aprovado', () => {
   const name = 'Talentum-0.2.0-Windows-x64.exe';
   const actual = 'b'.repeat(64);
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const pem = publicKey.export({ type: 'spki', format: 'pem' });
-  const signature = sign(null, verify.signedMessage(name, actual), privateKey).toString('base64');
+  const manifestText = `${JSON.stringify({ schema: verify.MANIFEST_SCHEMA, repository: OFFICIAL_REPOSITORY, version: '0.2.0', channel: 'stable', minimumVersion: '0.0.0', assets: [{ name, size: 10, sha256: actual }] })}\n`;
+  const signature = sign(null, verify.manifestSigningPayload(manifestText), privateKey).toString('base64');
+  const base = { manifestText, signatureBase64: signature, requestedVersion: '0.2.0', installedVersion: '0.1.0', fileName: name };
 
   assert.equal(verify.UPDATE_SIGNING_PUBLIC_KEY, null, 'sem chave de release configurada');
-  assert.deepEqual(verify.verifyInstaller({ fileName: name, actualSha256: actual, expectedSha256: actual, signatureBase64: signature }), { ok: false, reason: 'SIGNING_KEY_MISSING' });
-  assert.deepEqual(verify.verifyInstaller({ fileName: name, actualSha256: actual, expectedSha256: 'c'.repeat(64), signatureBase64: signature, publicKeyPem: pem }), { ok: false, reason: 'CHECKSUM_MISMATCH' });
-  assert.deepEqual(verify.verifyInstaller({ fileName: name, actualSha256: actual, expectedSha256: null, signatureBase64: signature, publicKeyPem: pem }), { ok: false, reason: 'CHECKSUM_MISSING' });
-  assert.deepEqual(verify.verifyInstaller({ fileName: name, actualSha256: actual, expectedSha256: actual, signatureBase64: null, publicKeyPem: pem }), { ok: false, reason: 'SIGNATURE_MISSING' });
-  const otherFile = sign(null, verify.signedMessage('outro.exe', actual), privateKey).toString('base64');
-  assert.deepEqual(verify.verifyInstaller({ fileName: name, actualSha256: actual, expectedSha256: actual, signatureBase64: otherFile, publicKeyPem: pem }), { ok: false, reason: 'SIGNATURE_INVALID' });
-  assert.deepEqual(verify.verifyInstaller({ fileName: name, actualSha256: actual, expectedSha256: actual, signatureBase64: signature, publicKeyPem: pem }), { ok: true });
+  assert.deepEqual(verify.verifyManifest(base), { ok: false, reason: 'SIGNING_KEY_MISSING' });
+  assert.deepEqual(verify.verifyManifest({ ...base, signatureBase64: null, publicKeyPem: pem }), { ok: false, reason: 'SIGNATURE_MISSING' });
+  const checked = verify.verifyManifest({ ...base, publicKeyPem: pem });
+  assert.equal(checked.ok, true);
+  assert.deepEqual(verify.verifyInstaller({ asset: checked.asset, actualSha256: 'c'.repeat(64), actualSize: 10 }), { ok: false, reason: 'CHECKSUM_MISMATCH' });
+  assert.deepEqual(verify.verifyInstaller({ asset: null, actualSha256: actual, actualSize: 10 }), { ok: false, reason: 'CHECKSUM_MISSING' });
+  assert.deepEqual(verify.verifyInstaller({ asset: checked.asset, actualSha256: actual, actualSize: 10, githubSha256: 'd'.repeat(64) }), { ok: false, reason: 'CHECKSUM_MISMATCH' }, 'o digest do GitHub também precisa bater');
+  assert.deepEqual(verify.verifyInstaller({ asset: checked.asset, actualSha256: actual, actualSize: 10, githubSha256: actual }), { ok: true });
 });
 
 test('o processo principal só executa depois da verificação e só para a janela do app', async () => {
   const main = await read('electron/main.cjs');
   assert.match(main, /ipcMain\.handle\('app:update-install', \(event, version\) =>\s*trustedSender\(event\) && typeof version === 'string'/);
   const install = main.slice(main.indexOf('async function installUpdate'), main.indexOf("ipcMain.handle('app:update-install'"));
+  assert.ok(install.indexOf('update.verifyManifest(') < install.indexOf('downloadTo('), 'confere o manifesto assinado antes de baixar');
   assert.ok(install.indexOf('update.verifyInstaller(') < install.indexOf('spawn(file'), 'verifica antes de executar');
+  assert.match(install, /if \(!checked\.ok\) \{\s*cleanup\(\);/);
+  assert.match(install, /release\.prerelease !== prerelease/, 'pré-release só para versão beta');
   assert.match(install, /if \(!verdict\.ok\) \{\s*cleanup\(\);\s*return \{ status: 'refused'/);
   assert.match(install, /if \(!update\.UPDATE_SIGNING_PUBLIC_KEY\) return \{ status: 'refused', reason: 'SIGNING_KEY_MISSING' \}/);
   assert.match(install, /update\.isNewerVersion\(version, app\.getVersion\(\)\)/);
@@ -194,4 +200,49 @@ test('a rota exige código de ação e a interface nunca fala com o GitHub', asy
   assert.match(ui, /name="nova-versao"/);
   assert.match(ui, /'Baixar agora'/);
   assert.match(ui, />Adiar</);
+  assert.match(ui, /'Nova versão beta disponível'/, 'o canal beta é dito no título');
+  assert.match(ui, /result\.reason === 'MINIMUM_VERSION'/);
+});
+
+test('canal: preferência local estável por padrão, gravada de forma idempotente e lida pelo aviso', async () => {
+  const { parseChannel, CHANNEL_PREFERENCE_KEY, RELEASES_PAGE } = await import('../src/server/updates.ts');
+  assert.equal(parseChannel(null), 'stable');
+  assert.equal(parseChannel('beta'), 'beta');
+  assert.equal(parseChannel('nightly'), 'stable', 'valor desconhecido vale como estável');
+  assert.equal(CHANNEL_PREFERENCE_KEY, 'updates.channel');
+  assert.equal(RELEASES_PAGE, `https://github.com/${OFFICIAL_REPOSITORY}/releases`);
+
+  const route = await read('src/app/api/updates/channel/route.ts');
+  assert.match(route, /export async function GET\(request: Request\) \{\s*const guarded = await guardWithProfile\(request\)/);
+  assert.match(route, /export async function PUT\(request: Request\) \{\s*const guarded = await guardWithProfile\(request\)/);
+  assert.match(route, /z\.object\(\{ channel: z\.enum\(UPDATE_CHANNELS\) \}\)\.strict\(\)/);
+  assert.match(route, /db\.userPreference\.upsert\(/, 'repetir o pedido só regrava o mesmo valor');
+
+  const notice = await read('src/app/api/updates/route.ts');
+  assert.match(notice, /parseChannel\(preference\(CHANNEL_PREFERENCE_KEY\)\)/);
+  assert.match(notice, /arch: process\.arch \}, channel \}\)/);
+
+  const settings = await read('src/components/update-settings.tsx');
+  assert.match(settings, /getJson<ChannelState>\('\/api\/updates\/channel'\)/);
+  assert.match(settings, /callApi<ChannelState>\('PUT', '\/api\/updates\/channel'/);
+  assert.doesNotMatch(settings, /https:\/\//, 'a URL da lista de versões vem do backend');
+  assert.match(await read('src/components/settings.tsx'), /<UpdateChannelCard \/>/);
+});
+
+test('o cache do aviso é separado por canal', async () => {
+  clearUpdateCache();
+  const base = `https://github.com/${OFFICIAL_REPOSITORY}`;
+  const payload = [
+    { ...release('v0.2.0'), assets: [] },
+    { tag_name: 'v0.3.0-beta.1', body: null, draft: false, prerelease: true, html_url: `${base}/releases/tag/v0.3.0-beta.1`, assets: [] },
+  ];
+  const fetcher = fakeFetch(() => json(payload));
+  const stable = await checkForUpdate({ fetchImpl: fetcher.impl, currentVersion: '0.1.0', channel: 'stable', now: 1 });
+  const beta = await checkForUpdate({ fetchImpl: fetcher.impl, currentVersion: '0.1.0', channel: 'beta', now: 2 });
+  assert.equal(stable.release.version, '0.2.0');
+  assert.equal(beta.release.version, '0.3.0-beta.1');
+  assert.equal(beta.release.channel, 'beta');
+  assert.equal(fetcher.calls.length, 2, 'trocar de canal não reaproveita a resposta do outro');
+  await checkForUpdate({ fetchImpl: fetcher.impl, currentVersion: '0.1.0', channel: 'beta', now: 3 });
+  assert.equal(fetcher.calls.length, 2);
 });

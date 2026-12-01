@@ -8,7 +8,7 @@ import { sameOrigin, siteUrl } from '../../../../server/site-url';
    token: com o access já expirado, a família ainda é revogada (docs/SECURITY.md,
    Open items, item 3). Sair do navegador não depende do Worker: os cookies saem sempre. */
 export async function POST(request: Request) {
-  if (!sameOrigin(request.headers)) return bffError('forbidden', 403);
+  if (!sameOrigin(request.headers)) return bffError('FORBIDDEN', 403);
   const refreshToken = (await cookies()).get(REFRESH_COOKIE)?.value;
   try {
     await cloud('/api/auth/logout', { method: 'POST', body: JSON.stringify(refreshToken ? { refreshToken } : {}) }, true);

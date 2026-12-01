@@ -42,7 +42,7 @@ What exists today:
 - 79 Node test files (including `tests/regression/`) and a Playwright suite over the twelve viewport classes in both themes, enforced by versioned Git hooks and CI; CI also runs gitleaks, dependency review, CodeQL and a Vercel-isolation check, and Dependabot is configured.
 - ADRs 0001 to 0009.
 
-What does not exist yet: signed or published installers, and a validated packaged build on Windows and macOS (the Linux AppImage and `deb` pass `pnpm desktop:smoke`, last on 2026-11-21; the Windows and macOS jobs of the `Desktop` workflow have not run yet); provider-side settings (Turnstile widget, Worker secrets, remote D1 migrations, WAF rules, Workers AI, the production domain); process isolation of the CSV and OFX parsers (PDF parsing already runs in an isolated worker thread); legal review of the terms, privacy and debt copy; Stages 21 (beyond the notice) to 25.
+What does not exist yet: signed or published installers (the `Desktop` workflow builds and smoke-tests unsigned Windows, macOS and Linux packages on their own systems, green since pull request #27); provider-side settings (Turnstile widget, Worker secrets, remote D1 migrations, WAF rules, Workers AI, the production domain); legal review of the terms, privacy, community policy and debt copy; the release key and the first published release (the rest of Stage 21 is in the repository); Stages 22 to 25.
 
 ## Cross-cutting rules for every stage
 
@@ -60,7 +60,7 @@ A stage ends only when it includes implementation, tests, applicable migrations 
 
 ## Pre-MVP: new version notice
 
-Status: **Partial.** `GET /api/updates` queries GitHub Releases from the backend and the app shell shows the `nova-versao` dialog with `Baixar agora` and `Adiar` (24 hours per version). Installation is gated: the Electron main process verifies checksum and signature and refuses everything while no signing public key exists, so the dialog links to the release page. **Planned:** the signing key and signed installers.
+Status: **Partial.** `GET /api/updates` queries GitHub Releases from the backend and the app shell shows the `nova-versao` dialog with `Baixar agora` and `Adiar` (24 hours per version). Installation is gated: the Electron main process verifies a signed release manifest and the installer's SHA-256 and refuses everything while no release public key exists, so the dialog links to the release page. **Planned:** the release key (`pnpm release:keygen`, run by the maintainer), code-signed installers and the first published release ([BEST_PRACTICES.md](BEST_PRACTICES.md#releases)).
 
 The application queries the releases of the official GitHub repository and, when a stable version newer than the installed one exists, opens a dialog with the `nova-versao` illustration and two buttons: `Baixar agora` (download now), which downloads the Windows installer, verifies checksum and signature, closes the app and opens the installer; and `Adiar` (postpone), which suppresses the notice for that version for 24 hours.
 
@@ -126,7 +126,7 @@ Partial state (**Current**): landing page, BFF, Google OAuth/OIDC with PKCE, TOT
 
 **Exit:** the installed application opens securely and prepares the local database without sending finances to the cloud.
 
-Partial state (**Current**): the local vault (password, recovery code, encrypted database, session, auto-lock, local TOTP), the nonce CSP, Electron fuses (`runAsNode` stays on), lock on sleep, system-browser Google sign-in with the token in the OS keychain, macOS lifecycle handling, the four-step onboarding and the encrypted migration runner. **Open:** the packaged startup is unverified on every platform and the packaged app has no Worker URL until the domain is decided. **Planned:** signed builds and the fuller progressive snapshot of [PRODUCT.md](PRODUCT.md).
+Partial state (**Current**): the local vault (password, recovery code, encrypted database, session, auto-lock, local TOTP), the nonce CSP, Electron fuses (`runAsNode` off since the backend moved to `utilityProcess`, 2026-11-30) and `app.asar`, lock on sleep, system-browser Google sign-in with the token in the OS keychain, macOS lifecycle handling, the four-step onboarding and the encrypted migration runner. The packaged startup passed the `Desktop` workflow on Windows, macOS and Linux (pull requests #27 and #28, with the earlier backend) and `pnpm desktop:smoke` on Linux with the `utilityProcess` backend. **Open:** the first workflow run with the `utilityProcess` backend on Windows and macOS, and the Worker URL of the packaged app, which waits for the domain decision. **Planned:** signed builds and the fuller progressive snapshot of [PRODUCT.md](PRODUCT.md).
 
 ### MVP 3 — Accounts, categories and obligations
 
@@ -157,7 +157,7 @@ Status (**Current**): profile, institutions, accounts, balances, income sources,
 
 **Exit:** a valid CSV or OFX file produces local transactions traceable to their source batch.
 
-Status (**Current**): CSV, OFX and PDF import with content-based detection, enforced limits (size by `Content-Length` before buffering, rows, columns, parse deadline), two-step inspect-then-write, fingerprint and per-entry deduplication, batch undo and synthetic fixtures. **Open:** the parsers run in the request process.
+Status (**Current**): CSV, OFX and PDF import with content-based detection, enforced limits (size by `Content-Length` before buffering, rows, columns, parse deadline), two-step inspect-then-write, fingerprint and per-entry deduplication, batch undo and synthetic fixtures. Every parser (CSV, OFX and PDF) runs in an isolated worker thread with no environment, memory limits and a hard deadline (2026-11-30).
 
 ### MVP 5 — Categorization and reconciliation
 
@@ -188,7 +188,7 @@ Status (**Current**): deterministic categorization by local rules with confidenc
 
 **Exit:** the first MVP release for Windows and Linux, with installation, usage, security and limitations documentation.
 
-Partial state (**Current**): all dashboard elements with pure tested formulas, open card statements counted as committed, one balance and one reference currency for the verdict and the projection (L-4 resolved), local due-date and stale-data alerts, empty and error states in both themes and end-to-end tests. A bill entered both as an obligation and as a card statement is subtracted once: an obligation linked to a card gives way to that card's statement of the same month (**Current**, see [PRODUCT.md](PRODUCT.md), V). **Planned:** release documentation for the first installer.
+Partial state (**Current**): all dashboard elements with pure tested formulas, open card statements counted as committed, one balance and one reference currency for the verdict and the projection (L-4 resolved), local due-date and stale-data alerts, empty and error states in both themes and end-to-end tests. A bill entered both as an obligation and as a card statement is subtracted once: an obligation linked to a card gives way to that card's statement of the same month (**Current**, see [PRODUCT.md](PRODUCT.md), V). **Current:** the release documentation for the first installer (installation per system, first use, security and known limitations) in [BEST_PRACTICES.md](BEST_PRACTICES.md#first-installer-installation-first-use-security-and-known-limitations). **Planned:** the first release itself, which needs the release key, code-signing certificates and the maintainer's decision to publish the draft.
 
 ## Later stages: one macro-feature per stage
 
@@ -202,7 +202,7 @@ Local parsers per institution/layout, defensive extraction, per-field confidence
 
 ### Stage 8 — Cards, statements and benefits
 
-**Current:** cards, closing and due dates, statements and items (typed or imported), statement-to-bank-statement payment checks, annual fee, the fee-waiver thermometer and benefits with expiration. **Planned:** instalment projection, available limit and benefit earning rules.
+**Current:** cards, closing and due dates, statements and items (typed or imported), statement-to-bank-statement payment checks, annual fee, the fee-waiver thermometer, benefits with expiration, instalment projection into future statements (estimated, counted in the committed total), the estimated available limit per card, benefit earning rules with an estimate for the current statement, statement events in the timeline, the card block of the onboarding (Block 4) and idempotent card, statement and benefit registration (migration `cards_instalments_limits`). **Open:** purchases of the current cycle that were neither typed nor imported stay outside the projection and the available limit; the screens say so.
 
 Cards, closing/due dates, statement items, statement-to-bank-statement reconciliation, annual fee, fee-waiver thermometer, cashback, points, miles and expiration.
 
@@ -274,15 +274,18 @@ JSON/CSV export, schema documentation, local/cloud deletion, session revocation,
 
 ### Stage 20 — Feedback community
 
-**Current:** Worker routes and landing-page screens for posts, comments, votes, reports and moderation, with Turnstile, rate limits, idempotency and tombstones. **Open:** a published community policy and appeal channel.
+**Current:** Worker routes and landing-page screens for posts, comments, votes, reports and moderation, with Turnstile, rate limits, idempotency and tombstones; the community policy at `/comunidade/regras` (draft pending legal review), a cited rule and reason on every hide or delete, and one appeal per decision answered by moderation (`/comunidade/revisoes`, appeals tab in `/comunidade/moderacao`, migration `0006`; added 2026-11-30). **Open:** lawyer review of the policy, an enforced different reviewer for appeals, and notifying authors outside the site.
 
-Public posts, comments/replies, likes, reports and moderation through the Worker and D1; dedicated tables with IDs, a minimal public profile, anti-spam, rate limiting, Turnstile, tombstones, auditing and a community policy. **Current:** the D1 feedback tables exist from the initial migration; no Worker route serves them.
+Public posts, comments/replies, likes, reports and moderation through the Worker and D1; dedicated tables with IDs, a minimal public profile, anti-spam, rate limiting, Turnstile, tombstones, auditing and a community policy.
 
 ### Stage 21 — Automatic updates and release channels
 
-**Partial:** the new-version notice (see Pre-MVP). **Planned:** everything else in this stage.
+**Partial.** Signed manifests, stable/beta channels, differential updates when safe, rollback, release notes, SBOM, provenance and a response plan for compromised artifacts.
 
-Signed manifests, stable/beta channels, differential updates when safe, rollback, release notes, SBOM, provenance and a response plan for compromised artifacts.
+- **Current (in the repository):** the new-version notice (see Pre-MVP); stable and beta channels chosen in Configurações > Atualizações and stored locally; an Ed25519-signed release manifest (version, channel, minimum version, per-file size and SHA-256) verified by the Electron main process before downloading, then the installer's hash, with downgrades refused; sanitized release notes in the dialog; rollback guidance in the settings card; the `Release` workflow (draft GitHub Release built by the `Desktop` jobs, CycloneDX SBOM, `SHA256SUMS.txt`, build provenance, manifest signed only when the secret exists); `pnpm release:keygen` and `pnpm release:manifest`; the compromised-release response plan in [SECURITY.md](SECURITY.md#incident-response). Details in [BEST_PRACTICES.md](BEST_PRACTICES.md#releases).
+- **Planned (maintainer):** generate the release key, set `UPDATE_SIGNING_PUBLIC_KEY` and the `RELEASE_SIGNING_KEY` secret in the `release` environment, code-signing certificates, and the first published release.
+- **Not implemented by decision:** differential updates; every update downloads the full signed installer ([BEST_PRACTICES.md](BEST_PRACTICES.md#release-manifest)).
+- **Open:** rolling back across a database migration (an older version does not detect a newer schema).
 
 ### Stage 22 — Open Finance
 

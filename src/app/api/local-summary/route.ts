@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { consumeActionCode } from '@/server/action-codes';
 import { readSessionToken } from '@/server/vault/session';
+import { fail } from '@/server/http';
 import { db } from '@/server/db';
 import { getLocalProfileId } from '@/server/profile';
 
@@ -15,10 +16,7 @@ const path = '/api/local-summary';
 
 export async function GET(request: Request) {
   if (!consumeActionCode(request.headers.get('X-Action-Code'), 'GET', path, readSessionToken(request))) {
-    return NextResponse.json(
-      { error: { code: 'INVALID_ACTION_CODE', message: 'A ação não pôde ser validada.' } },
-      { status: 403, headers: { 'Cache-Control': 'no-store' } },
-    );
+    return fail('INVALID_ACTION_CODE', 'A ação não pôde ser validada.', 403);
   }
 
   const headers = { 'Cache-Control': 'no-store' };

@@ -1,3 +1,5 @@
+import { bffError } from './errors.ts';
+
 /* Chamada ao Worker que nunca lança.
 
    Com o Worker fora do ar, `fetch` lança e as rotas do BFF respondiam 500 sem
@@ -12,7 +14,7 @@ export async function fetchWorker(
   try {
     return await fetchImpl(url, init);
   } catch {
-    return Response.json({ error: { code: 'WORKER_UNAVAILABLE' } }, { status: 503 });
+    return bffError('WORKER_UNAVAILABLE', 503);
   }
 }
 

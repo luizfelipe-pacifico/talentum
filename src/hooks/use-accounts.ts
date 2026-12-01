@@ -20,6 +20,17 @@ export type AccountRow = {
   /** `null` quando o saldo é desconhecido. Desconhecido não é zero. */
   balanceCents: string | null;
   balanceCapturedAt: string | null;
+  /** Origem do saldo mais recente; `null` sem saldo. */
+  balanceSource: BalanceSource | null;
+};
+
+/** `BANK_REPORTED`: lido de extrato importado. `USER_DECLARED`: digitado pela pessoa (docs/PRODUCT.md, L-3). */
+export type BalanceSource = 'BANK_REPORTED' | 'USER_DECLARED';
+
+/** Origem do saldo como a pessoa lê: quem afirmou o número. */
+export const BALANCE_SOURCE_LABELS: Record<BalanceSource, string> = {
+  BANK_REPORTED: 'do extrato',
+  USER_DECLARED: 'informado por você',
 };
 
 export type AccountsPayload = { hasProfile: false } | { hasProfile: true; accounts: AccountRow[] };
@@ -83,7 +94,8 @@ export type AccountDetail = {
   obligationCount: number;
   balanceCents: string | null;
   balanceCapturedAt: string | null;
-  balanceHistory: { id: string; balanceCents: string; capturedAt: string; fromImport: boolean }[];
+  balanceSource: BalanceSource | null;
+  balanceHistory: { id: string; balanceCents: string; capturedAt: string; source: BalanceSource }[];
   pixIdentifiers: PixIdentifierRow[];
 };
 

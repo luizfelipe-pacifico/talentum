@@ -31,17 +31,27 @@ export type ImportIssueDraft = {
   message: string;
 };
 
-export type StatementInspectErrorCode =
-  | 'FILE_TOO_LARGE'
-  | 'EMPTY_FILE'
-  | 'BINARY_CONTENT'
-  | 'UNREADABLE_ENCODING'
-  | 'UNSUPPORTED_FORMAT'
-  | 'NO_ROWS'
-  | 'TOO_MANY_ROWS'
-  | 'NO_USABLE_ROWS'
-  | 'MAPPING_INCOMPLETE'
-  | 'PARSE_TIMEOUT';
+/**
+ * Códigos estáveis da inspeção. Os três últimos só nascem na supervisão da
+ * thread isolada (`inspect-file.ts`): prazo duro vencido, teto de memória
+ * estourado, thread que quebrou ou respondeu fora do formato.
+ */
+export const STATEMENT_INSPECT_ERROR_CODES = [
+  'FILE_TOO_LARGE',
+  'EMPTY_FILE',
+  'BINARY_CONTENT',
+  'UNREADABLE_ENCODING',
+  'UNSUPPORTED_FORMAT',
+  'NO_ROWS',
+  'TOO_MANY_ROWS',
+  'NO_USABLE_ROWS',
+  'MAPPING_INCOMPLETE',
+  'PARSE_TIMEOUT',
+  'PARSE_TOO_COMPLEX',
+  'PARSE_FAILED',
+] as const;
+
+export type StatementInspectErrorCode = (typeof STATEMENT_INSPECT_ERROR_CODES)[number];
 
 export class StatementInspectError extends Error {
   readonly code: StatementInspectErrorCode;
@@ -250,10 +260,11 @@ const DEADLINE_CHECK_EVERY = 256;
 /**
  * Prazo cooperativo da leitura.
  *
- * O parser roda no processo da requisição (o isolamento em processo próprio
- * segue em aberto em docs/SECURITY.md). O prazo é conferido entre as fases e a
- * cada bloco de linhas: um arquivo construído para ser lento é interrompido com
- * `PARSE_TIMEOUT` em vez de prender a requisição sem limite.
+ * No servidor esta função roda numa thread isolada (`inspect-file.ts`), cujo
+ * prazo duro a encerra mesmo no meio de uma linha. O prazo cooperativo,
+ * conferido entre as fases e a cada bloco de linhas, faz a leitura lenta
+ * terminar sozinha com `PARSE_TIMEOUT` antes disso, e vale também quando a
+ * função é chamada direto, como nos testes.
  */
 function deadlineGuard(options: InspectOptions): () => void {
   const { deadline } = options;
@@ -269,6 +280,9 @@ function deadlineGuard(options: InspectOptions): () => void {
  *
  * Não grava, não cria conta, não altera nada. É seguro chamar quantas vezes
  * forem necessárias enquanto a pessoa ajusta o mapeamento.
+ *
+ * Função pura e síncrona. O servidor nunca a chama no processo da requisição:
+ * as rotas usam `inspectStatementFile`, que a roda numa thread isolada.
  */
 export function inspectStatement(bytes: Uint8Array, options: InspectOptions = {}): StatementInspection {
   if (bytes.byteLength > MAX_FILE_BYTES) throw new StatementInspectError('FILE_TOO_LARGE');

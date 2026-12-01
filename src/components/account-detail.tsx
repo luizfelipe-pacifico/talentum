@@ -7,6 +7,7 @@ import { ApiError, callApi, deleteJson, getJson, postJson } from '@/lib/api-clie
 import { formatCents } from '@/lib/format';
 import {
   ACCOUNT_TYPE_LABELS,
+  BALANCE_SOURCE_LABELS,
   PIX_TYPE_LABELS,
   useAccountDetail,
   type AccountDetail,
@@ -87,7 +88,8 @@ function BalanceForm({ accountId, onSaved }: { accountId: string; onSaved: () =>
       </button>
       <p className="small muted">
         Cada saldo é um fato datado. O painel soma o mais recente com os lançamentos posteriores a
-        ele, então registrar um novo não apaga o anterior.
+        ele, então registrar um novo não apaga o anterior. O saldo que você registra aqui aparece
+        como “informado por você”; o lido de um extrato importado aparece como “do extrato”.
       </p>
     </div>
   );
@@ -284,7 +286,7 @@ export function AccountDetailPage({ accountId }: { accountId: string }) {
     return (
       <section className="card card-lg error-state" role="alert">
         <p className="eyebrow">Conta indisponível</p>
-        <h2 className="h-display">Não foi possível consultar o banco local</h2>
+        <h2 className="h-display">Não foi possível consultar seus dados</h2>
         <Link className="btn btn-neutral" href="/contas">
           Voltar às contas
         </Link>
@@ -358,7 +360,12 @@ export function AccountDetailPage({ accountId }: { accountId: string }) {
           </div>
           <div>
             <dt>Data do saldo</dt>
-            <dd className="num">{shortDate(account.balanceCapturedAt)}</dd>
+            <dd>
+              <span className="num">{shortDate(account.balanceCapturedAt)}</span>
+              {account.balanceSource && (
+                <span className="small muted">, {BALANCE_SOURCE_LABELS[account.balanceSource]}</span>
+              )}
+            </dd>
           </div>
           <div>
             <dt>Lançamentos</dt>
@@ -421,7 +428,7 @@ export function AccountDetailPage({ accountId }: { accountId: string }) {
               {account.balanceHistory.map((snapshot) => (
                 <tr key={snapshot.id}>
                   <td className="num">{shortDate(snapshot.capturedAt)}</td>
-                  <td className="small muted">{snapshot.fromImport ? 'Extrato importado' : 'Informado'}</td>
+                  <td className="small muted">{BALANCE_SOURCE_LABELS[snapshot.source]}</td>
                   <td className="right">
                     <Money cents={snapshot.balanceCents} />
                   </td>

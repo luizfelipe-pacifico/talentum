@@ -96,8 +96,8 @@ export function ImportBatchPage({ importBatchId }: { importBatchId: string }) {
     return (
       <section className="card card-lg empty">
         <i className="bi bi-file-earmark-x" aria-hidden="true" />
-        <h2 className="h-display">Lote não encontrado</h2>
-        <p className="muted">O backend não retornou um lote para este identificador.</p>
+        <h2 className="h-display">Importação não encontrada</h2>
+        <p className="muted">Esta importação não existe neste computador ou foi desfeita.</p>
         <Link className="btn btn-neutral" href="/extratos">
           Voltar aos lançamentos
         </Link>
@@ -108,8 +108,8 @@ export function ImportBatchPage({ importBatchId }: { importBatchId: string }) {
   if (state.status === 'error') {
     return (
       <section className="card card-lg error-state" role="alert">
-        <p className="eyebrow">Lote indisponível</p>
-        <h2 className="h-display">Não foi possível consultar o banco local</h2>
+        <p className="eyebrow">Importação indisponível</p>
+        <h2 className="h-display">Não foi possível consultar seus dados</h2>
         <Link className="btn btn-neutral" href="/extratos">
           Voltar aos lançamentos
         </Link>
@@ -122,7 +122,7 @@ export function ImportBatchPage({ importBatchId }: { importBatchId: string }) {
   return (
     <div className="stack-lg">
       <section className="card card-lg">
-        <p className="eyebrow">Lote de importação</p>
+        <p className="eyebrow">Importação</p>
         <h2 className="h-display-lg">{batch.fileName ?? 'Extrato importado'}</h2>
         <p className="muted">
           Importado em {shortDate(batch.importedAt)} · formato {batch.format.toUpperCase()}
@@ -188,8 +188,8 @@ export function ImportBatchPage({ importBatchId }: { importBatchId: string }) {
           <h2 className="h-display">Desfazer esta importação</h2>
         </div>
         <p className="muted">
-          Remove os {batch.importedCount} lançamentos que nasceram deste lote e o saldo que ele
-          registrou. Lançamentos de outros lotes não são afetados.
+          Remove os {batch.importedCount} lançamentos que vieram desta importação e o saldo que ela
+          registrou. Lançamentos de outras importações não são afetados.
         </p>
         {confirming ? (
           <div className="row-tight">

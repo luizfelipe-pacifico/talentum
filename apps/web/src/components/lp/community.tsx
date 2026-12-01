@@ -10,7 +10,7 @@
    em blocos que abrem no próprio lugar. */
 
 import type { ReactNode } from 'react';
-import { formatLongDate, LIMITS, type MODERATION_ACTIONS, plural } from '../../server/community-forms';
+import { formatLongDate, LIMITS, type MODERATION_ACTIONS, MODERATION_RULES, plural } from '../../server/community-forms';
 import type { Comment, PostSummary } from '../../server/community-types';
 import { FormChallenge, SubmitButton } from './form-helpers';
 import { Icon } from './icon';
@@ -87,7 +87,7 @@ const MODERATION_LABELS: Record<(typeof MODERATION_ACTIONS)[number], string> = {
   DISMISS: 'Arquivar denúncia',
 };
 
-/** Decisão de moderação com motivo obrigatório; cada decisão fica registrada no Worker. */
+/** Decisão de moderação com motivo obrigatório; ocultar também cita a regra publicada que a pessoa vai ler. */
 export function ModerationForm({
   actions,
   postId,
@@ -120,9 +120,25 @@ export function ModerationForm({
             </label>
           ))}
         </fieldset>
+        {actions.includes('HIDE') ? (
+          <label className="lp-field">
+            <span>Regra descumprida (obrigatória para ocultar)</span>
+            <select name="regra" className="lp-input" defaultValue="">
+              <option value="">Escolha a regra</option>
+              {Object.entries(MODERATION_RULES).map(([value, rule]) => (
+                <option key={value} value={value}>
+                  {rule.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
         <label className="lp-field">
           <span>Motivo registrado</span>
           <textarea name="motivo" className="lp-input" rows={2} required minLength={LIMITS.reason.min} maxLength={LIMITS.reason.max} />
+          <small className="lp-muted">
+            Quem escreveu o conteúdo lê a regra e este motivo. <a href="/comunidade/regras">Ver as regras da comunidade</a>
+          </small>
         </label>
         <SubmitButton className="lp-btn lp-btn-sm" pendingLabel="Registrando decisão">
           Registrar decisão
@@ -196,6 +212,7 @@ export function CommentThread({ postId, comments, signedIn, canModerate, locked,
 function CommentItem({ postId, comment, signedIn, canModerate, locked, siteKey, canReply = false }: Omit<ThreadProps, 'comments'> & { comment: Comment; canReply?: boolean }) {
   const removed = comment.body === null || comment.status === 'DELETED';
   const hidden = comment.status === 'HIDDEN';
+  const ownHidden = hidden && comment.viewerOwnsHidden === true;
   return (
     <article className="lp-comment" id={`comentario-${comment.id}`}>
       <p className="lp-post-meta">
@@ -211,7 +228,12 @@ function CommentItem({ postId, comment, signedIn, canModerate, locked, siteKey, 
       ) : (
         <p className="lp-user-text">{comment.body}</p>
       )}
-      {!removed ? (
+      {ownHidden && !canModerate ? (
+        <p className="lp-tiny lp-muted">
+          Só você vê este comentário. <a href="/comunidade/revisoes">Ver o motivo e pedir revisão</a>
+        </p>
+      ) : null}
+      {!removed && !(ownHidden && !canModerate) ? (
         <div className="lp-comment-actions">
           {signedIn && !locked ? (
             <VoteButton

@@ -34,15 +34,7 @@ This document is the single development reference for Talentum: how the reposito
 
 ## Repository state
 
-Status: **Current** (pre-alpha).
-
-- A local Next.js application in `src/` renders the product UI and exposes 39 local API route handlers under `src/app/api` (see [ARCHITECTURE.md](ARCHITECTURE.md)). Server-only code lives in `src/server`, with the importer in `src/server/import/`.
-- The local financial features 1 to 8 of [PRODUCT.md](PRODUCT.md) have a vertical implementation over local SQLite: onboarding, profile, institutions, accounts and own Pix keys, categories, income, obligations and merchant rules, CSV/OFX import with batch undo, the transaction listing and detail, reconciliation, the dashboard (formulas in `src/server/dashboard-metrics.ts`) and the timeline. The remaining routes under `src/app/` (cards, net worth, goals, news, profile) are empty-state screens awaiting implementation; `src/lib/demo-data.ts` holds only navigation configuration and labels, never financial data.
-- Prisma/SQLite holds 37 models (see [DATABASE.md](DATABASE.md)) created by 15 migrations, in a database encrypted at rest with libSQL ([ADR 0009](decisions/0009-local-vault-and-encrypted-database.md)).
-- The Electron shell (`electron/main.cjs`, `electron/preload.cjs`) opens a hardened window on the local application and, when packaged, starts its own backend ([ADR 0004](decisions/0004-electron-packaging.md)).
-- `apps/web/` (`@talentum/web`) holds the public landing page, its minimal BFF and the protected `/downloads` page.
-- The Cloudflare Worker (`cloudflare/src/index.ts`) implements `/health`, Worker action codes, Google OAuth/OIDC with PKCE (`/api/auth/start`, `/api/auth/callback`), refresh-token rotation with reuse detection (`/api/auth/refresh`), logout, `/api/me`, `/api/releases` and release download grants, over four D1 migrations.
-- The cloud track has contracts and an implementation, but configuring secrets and OAuth, producing signed artifacts and validating the published environment remain mandatory operational steps. Automatic categorization by merchant rules, PDF import, cards, net worth and the later stages are not implemented; `pdfjs-dist` is installed but unused.
+Status: **Current** (pre-alpha). What exists and what does not is owned by [ROADMAP.md, Current state](ROADMAP.md#current-state-pre-alpha); the directory tree is in [ARCHITECTURE.md §1.4](ARCHITECTURE.md#14-repository-layout). In short: the local Next.js application in `src/` (UI and local API under `src/app/api`, server-only code in `src/server`), the Electron shell in `electron/`, the landing page and BFF in `apps/web/`, and the Cloudflare Worker in `cloudflare/`.
 
 ## Project organization
 
@@ -112,7 +104,7 @@ Rule.
 
 Status: **Current** for what is installed; usage noted per item.
 
-- Next.js App Router, React, Electron, Prisma/SQLite and PDF.js (`pdfjs-dist`) are installed. Tailwind CSS is installed and wired into PostCSS but not imported anywhere; the interface is hand-written CSS. `pdfjs-dist` is not used yet.
+- Next.js App Router, React, Electron, Prisma (through the libSQL adapter, [ADR 0009](decisions/0009-local-vault-and-encrypted-database.md)) and PDF.js (`pdfjs-dist`, used by the PDF import in an isolated worker thread, [ADR 0006](decisions/0006-pdf-import.md)) are installed and used. Tailwind CSS is installed and wired into PostCSS but not imported anywhere; the interface is hand-written CSS.
 - The generic "Node-OFX" had been made concrete as `ofx-data-extractor`. When Feature 4 was implemented the library proved unsuitable: it fails on OFX 1.x/SGML, the format Brazilian banks export, and normalizes money to `number`, which [DATABASE.md](DATABASE.md) forbids. The dependency was **removed** and replaced by an own bounded reader in `src/server/import/ofx.ts`; the decision, with alternatives and consequences, is [ADR 0002](decisions/0002-own-ofx-parser.md).
 - AES-256-GCM uses `node:crypto` and needs no extra library.
 - **Planned:** Workers AI and Ollama are future HTTP integrations and need no SDK now.
@@ -183,6 +175,8 @@ Status: **Current**. This table lists every script in the root `package.json`.
 | `pnpm desktop:build:win` | `desktop:prepare`, then `electron-builder --win nsis --x64` into the ignored `release/` directory (unsigned) |
 | `pnpm desktop:build:linux` | `desktop:prepare`, then `electron-builder --linux AppImage deb --x64` into `release/` (unsigned) |
 | `pnpm desktop:smoke` | runs `scripts/desktop-smoke.mjs` against the package in `release/` (see [Desktop packages](#desktop-packages)) |
+| `pnpm release:keygen --out <file>` | generates the Ed25519 release key; the private key goes only to `<file>` outside the repository, the public key is printed (see [Release key](#release-key)) |
+| `pnpm release:manifest create\|sign\|verify …` | builds, signs or checks `talentum-release-manifest.json` (see [Release manifest](#release-manifest)) |
 | `pnpm instalador:gerar` | regenerates the installer screens in `packaging/instalador/` (see DESIGN-SYSTEM, Installer screens) |
 | `pnpm desktop:build:mac` | on a Mac only: `desktop:prepare`, then `electron-builder --mac dmg zip` for the Mac's own architecture (`arm64` on Apple silicon, `x64` on Intel) into `release/`; unsigned and not notarized without an Apple Developer ID |
 | `pnpm docker:build` | builds the isolated images of the local application and the landing page |
@@ -256,7 +250,7 @@ Status: **Current**.
 - The local schema is `prisma/schema.prisma`; see [DATABASE.md](DATABASE.md) before any schema work.
 - Create migrations with `pnpm prisma:migrate --name <name>`. Do not use `prisma db push` as a project workflow.
 - Migrations that were already applied are immutable; a contract test enforces this.
-- The SQLite database already holds the profile, onboarding, financial core, obligations, income and rules, Pix identifiers, import details, transaction revisions, reconciliation, timeline and backup metadata (24 models). The local device key `talentum-local.key` and the vault file `talentum-local.vault` live next to the database file and are ignored by Git ([ADR 0003](decisions/0003-local-device-key.md), [ADR 0009](decisions/0009-local-vault-and-encrypted-database.md)). The database is encrypted, so `prisma studio` and SQLite tools cannot open it; inspect data through the app or the local API.
+- The models and migrations of the local database are listed in [DATABASE.md](DATABASE.md). The local device key `talentum-local.key` and the vault file `talentum-local.vault` live next to the database file and are ignored by Git ([ADR 0003](decisions/0003-local-device-key.md), [ADR 0009](decisions/0009-local-vault-and-encrypted-database.md)). The database is encrypted, so `prisma studio` and SQLite tools cannot open it; inspect data through the app or the local API.
 - `pnpm typecheck` compares `prisma/schema.prisma` with the copy stored in the generated client and runs `prisma generate` only when they differ. On Windows the development server locks the Prisma DLL, and regenerating while it was open failed with `EPERM`; if the schema changed, stop the server before running the typecheck.
 
 ## Cloudflare development
@@ -297,9 +291,9 @@ Status: **Current**.
 - Worker tests do not read the source text: `tests/regression/helpers/worker.mjs` builds an in-memory D1 with `node:sqlite` and the real migrations from `cloudflare/migrations`, and imports `cloudflare/src/index.ts` directly. This requires Node with `node:sqlite` (22.13 or later).
 - Contract tests read the source code and check invariants that must not regress silently: the `X-Action-Code` requirement, `profileId` scoping in every `where` clause, no formatted monetary text in the backend, no Prisma in the frontend and immutability of applied migrations. Feature-level contract tests: `onboarding-contracts.test.mjs` (relational migration, action code, profile scoping, optimistic concurrency and the four steps), `financial-planning-contracts.test.mjs` (categories, income, obligations and deterministic rules), `transaction-detail-contracts.test.mjs` (detail, edit and history), `reconciliation-contracts.test.mjs`, `timeline-contracts.test.mjs` and `electron-security.test.mjs`.
 - No test depends on a credential or a personal service.
-- End-to-end tests use Playwright (`playwright.config.ts`, files `tests/e2e/*.spec.ts`, which the `pnpm test` glob does not pick up). `pnpm test:e2e` starts `scripts/e2e-server.mjs`: a fresh encrypted SQLite database in `temp/e2e/`, `next dev` on `127.0.0.1:3210` (`TALENTUM_E2E_PORT` changes the port for both the server and Playwright) and the build directory `.next-e2e`, so it never touches your database or a running `pnpm dev`. The server creates the vault with the synthetic test password (below) and sets auto-lock to 60 minutes; `tests/e2e/global-setup.ts` unlocks it and saves the session cookie to `temp/e2e/storage-state.json`, which every test loads. `tests/e2e/vault.spec.ts` and the `bloqueio` viewport case start without that cookie to check the lock screen. If something already answers on the port outside CI, Playwright reuses it. The global teardown restores `next-env.d.ts`, which Next rewrites for the other build directory.
+- End-to-end tests use Playwright (`playwright.config.ts`, files `tests/e2e/*.spec.ts`, which the `pnpm test` glob does not pick up). `pnpm test:e2e` starts `scripts/e2e-server.mjs`: a fresh encrypted SQLite database in `temp/e2e/`, a server on `127.0.0.1:3210` (`TALENTUM_E2E_PORT` changes the port for both the server and Playwright) and the build directory `.next-e2e`, so it never touches your database or a running `pnpm dev`. The server has two modes, chosen by `TALENTUM_E2E_SERVER`: `dev` (`next dev`, the default outside CI, which follows your edits) and `production` (`next build`, then `next start`, the server the installed app runs; the default in CI). CI uses the production build because the suite (656 tests) on `next dev` exceeded the 20-minute job: `next dev` compiles each route on demand and its memory grows with every page served, so tests slowed from 4 to 20 seconds each on the 4-core runner (`tests/regression/e2e-suite-exceeds-ci-time-on-next-dev.test.mjs`). In CI Playwright runs 4 workers; locally it picks its own default. The server creates the vault with the synthetic test password (below) and sets auto-lock to 60 minutes; `tests/e2e/global-setup.ts` unlocks it and saves the session cookie to `temp/e2e/storage-state.json`, which every test loads. `tests/e2e/vault.spec.ts` and the `bloqueio` viewport case start without that cookie to check the lock screen. If something already answers on the port outside CI, Playwright reuses it. The global teardown restores `next-env.d.ts`, which Next rewrites for the other build directory.
 - `tests/e2e/smoke.spec.ts` covers the basic flows on an empty database (Início without amounts, the empty Dashboard never showing `R$ 0,00`, action codes required and single-use, the not-found page). `tests/e2e/viewports.spec.ts` renders the main screens at the twelve viewport classes in both themes and fails on horizontal scroll or visible text below 12 px. It automates two checks of the visual QA procedure in [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md#test-procedure); it does not replace looking at the screens.
-- End-to-end tests are not in the Git hooks (they take about 35 seconds and need the downloaded browser). Run them before committing any interface or local API change.
+- End-to-end tests are not in the Git hooks (they take a few minutes and need the downloaded browser). Run them before committing any interface or local API change; `TALENTUM_E2E_SERVER=production pnpm test:e2e` reproduces the CI run.
 
 ### Manual testing in the browser
 
@@ -446,23 +440,123 @@ The normative rules, including the pre-commit gate, are in [SECURITY.md](SECURIT
 
 ## Releases
 
-When the project has a public API, use Semantic Versioning in the `MAJOR.MINOR.PATCH` format:
+Status: **Partial** (2026-11-30). **Current** in the repository: version and channel rules, the signed release manifest and its verification in the app, the key and manifest scripts, and the `Release` workflow that builds a draft GitHub Release. **Planned**, because they need the maintainer: the release key, the `RELEASE_SIGNING_KEY` secret, operating-system code signing (Authenticode, Developer ID with notarization) and the first published release. Until the release key exists, the app refuses to install any update by itself and points to the release page.
 
-- `MAJOR` for incompatible changes.
-- `MINOR` for backward-compatible features.
-- `PATCH` for backward-compatible fixes.
+### Versions and channels
 
-Never modify an already published version. Record meaningful changes in a changelog and tag releases in Git. **Planned:** signed Windows, Linux and macOS installers published to GitHub Releases (see [ROADMAP.md](ROADMAP.md)). The packager is `electron-builder` ([ADR 0004](decisions/0004-electron-packaging.md)); local builds are unsigned and for testing only.
+Versions follow Semantic Versioning (`MAJOR.MINOR.PATCH`: incompatible changes, compatible features, compatible fixes). The `version` in `package.json` is the release version, and a release tag is exactly `v<version>`.
 
-Release assets must keep the names in `build.*.artifactName`, because the in-app update notice looks them up by name: `Talentum-<version>-Windows-x64.exe`, `Talentum-<version>-macOS-arm64.dmg`, `Talentum-<version>-macOS-x64.dmg` (plus the `.zip` of each Mac architecture) and `Talentum-<version>-Linux-x86_64.AppImage` (electron-builder names the AppImage architecture `x86_64` and the `deb` architecture `amd64`). Each installer the app can install needs a `<file>.sig` asset with the Ed25519 signature of `talentum-update:v1:<file name>:<sha256>`, made with the release key, whose public half goes into `UPDATE_SIGNING_PUBLIC_KEY` in `electron/update-verify.cjs` (**Planned**: the key does not exist yet, so the app refuses to install and links to the release page).
+| Channel | Version form | GitHub Release | Who receives the notice |
+| --- | --- | --- | --- |
+| Stable | `1.2.0` | normal release | everyone (default) |
+| Beta | `1.2.0-beta.3` | marked **pre-release** | only people who chose `Versões beta também` in Configurações > Atualizações |
 
-**macOS (Planned for signing and notarization).** Building requires a Mac; build each architecture on a Mac of that architecture (Apple silicon for `arm64`, Intel for `x64`), so the Prisma engines bundled match. `build.mac` enables the hardened runtime with `packaging/entitlements.mac.plist` (only `com.apple.security.cs.allow-jit`) and `notarize: true`. Signing needs a Developer ID Application certificate in the Mac's keychain (or `CSC_LINK`/`CSC_KEY_PASSWORD`), and notarization reads Apple credentials only from the environment (`APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, preferred, or `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`). None of these values ever enters the repository, `.env.example` or a log. Without them the build is unsigned, Gatekeeper blocks it on other Macs, and it serves only for local testing. Without a Mac, the `Desktop` workflow builds both architectures on GitHub's macOS runners ([Desktop packages](#desktop-packages)).
+No other pre-release identifier exists (`-rc.1`, `-alpha.1` and build metadata are ignored by the app and refused by the workflow). A beta precedes its stable version (`1.2.0-beta.3` < `1.2.0`). The app ignores a release whose tag and pre-release flag disagree. Never modify or replace an already published version; fix forward with a new version. Record meaningful changes in the release notes.
+
+### Release manifest
+
+Every release carries `talentum-release-manifest.json` and, when signed, `talentum-release-manifest.json.sig`. The format and the verification live in one place, `electron/update-verify.cjs`, used by the app and by the scripts:
+
+```json
+{
+  "schema": "talentum-release-manifest/v1",
+  "repository": "luizfelipe-pacifico/talentum",
+  "version": "1.2.0",
+  "channel": "stable",
+  "minimumVersion": "1.0.0",
+  "assets": [{ "name": "Talentum-1.2.0-Windows-x64.exe", "size": 123456789, "sha256": "<64 lowercase hex>" }]
+}
+```
+
+- `channel` must match the version form; `minimumVersion` is the oldest installed version that may update directly to this one (`0.0.0` accepts any) and must be lower than `version`. An installation older than it is told to install an intermediate version first.
+- `assets` lists every release file except the manifest and its signature: the seven installers and the SBOM.
+- The signature is Ed25519 over the UTF-8 text `talentum-release-manifest:v1\n` followed by the exact manifest bytes, stored as base64 in the `.sig` file. Reformatting the JSON invalidates it.
+
+Before downloading, the Electron main process checks, in this order: the signature against `UPDATE_SIGNING_PUBLIC_KEY`, the strict schema (no extra field, the official repository, valid names, sizes and lowercase SHA-256), the requested version, the channel, that the version is newer than the installed one (no downgrade, so an old signed manifest cannot be replayed), the minimum version, and that the platform's installer is listed. After downloading, the installer's size and SHA-256 must equal the manifest entry and, when GitHub publishes a digest for the asset, that digest too. Any failure deletes the file and runs nothing. Tests: `tests/release-manifest.test.mjs` and `tests/updates.test.mjs`.
+
+**Not implemented: differential updates.** Every update downloads the full installer. A differential update (a binary patch applied to the installed files) would need a second signed format, patch generation per pair of versions, and a verification of the rebuilt files before running them; with NSIS and DMG installers, the full installer is the unit that the manifest signs and that the operating system checks. The size saving does not justify a second verification path for now; revisit with an ADR if installers grow enough to matter.
+
+### Release key
+
+The release key is an Ed25519 key pair, separate from any operating-system code-signing certificate. The maintainer generates it once, offline:
+
+```sh
+pnpm release:keygen --out ~/talentum-release-signing.key
+```
+
+The script writes the private key (PKCS#8 PEM, mode `0600`) only to the given path, refuses any path inside the repository and never overwrites an existing file. It prints only the public key. Then:
+
+1. paste the public key into `UPDATE_SIGNING_PUBLIC_KEY` in `electron/update-verify.cjs` (a reviewed commit; every installer built after it accepts manifests signed by that key);
+2. create the GitHub Actions secret `RELEASE_SIGNING_KEY` in the `release` environment with the private key file's content, and require a reviewer for that environment (Settings > Environments > release);
+3. keep an offline backup of the private key (a password manager or encrypted storage). Losing it means installed copies can no longer update by themselves; see [Incident response](SECURITY.md#incident-response) for rotation.
+
+To sign or check a manifest by hand:
+
+```sh
+pnpm release:manifest create --dir <folder with the release files> --version 1.2.0 --minimum 1.0.0
+pnpm release:manifest sign --manifest <folder>/talentum-release-manifest.json --key-file ~/talentum-release-signing.key
+pnpm release:manifest verify --manifest <folder>/talentum-release-manifest.json --public-key <public key file>
+```
+
+`sign` also accepts `--key-env <VARIABLE>`; the key is never printed.
+
+### Release workflow
+
+`.github/workflows/release.yml` runs only on manual dispatch (with an optional `minimum-version` input) or on a pushed tag `vX.Y.Z` or `vX.Y.Z-beta.N`; never on pull requests. It:
+
+1. checks that the tag, when there is one, equals `v<package.json version>`, and derives the channel (`scripts/release-version.mjs`);
+2. calls the `Desktop` workflow through `workflow_call` (the same matrix that builds and smoke-tests each package on its own system, see [Desktop packages](#desktop-packages)), with read-only permissions and no secrets;
+3. in the `publish` job, environment `release`, with `contents: write`, `id-token: write` and `attestations: write` only: collects the seven installers and fails if one is missing or another version is present; writes a CycloneDX SBOM with pnpm's built-in `pnpm sbom` (no added dependency; it lists development dependencies too, because Electron and electron-builder are development dependencies that make up the installer); creates the manifest; signs it only when `RELEASE_SIGNING_KEY` exists (otherwise a warning says the manifest is unsigned and the run continues); writes `SHA256SUMS.txt` over every file; records build provenance with `actions/attest-build-provenance` over those checksums (public repositories only, where the feature is free); and creates a **draft** release, marked pre-release for a beta, with GitHub's generated notes. It refuses to run when a release with that tag already exists.
+
+Publishing the draft is a manual decision on the releases page, after editing the notes and checking the files. The draft's installers are not code-signed by the operating system until certificates exist (see below).
+
+To verify a downloaded file:
+
+```sh
+sha256sum -c SHA256SUMS.txt --ignore-missing            # Linux; macOS: shasum -a 256 -c
+gh attestation verify Talentum-1.2.0-Windows-x64.exe -R luizfelipe-pacifico/talentum
+```
+
+### Asset names
+
+Release assets keep the names in `build.*.artifactName`, because the app looks them up by name: `Talentum-<version>-Windows-x64.exe`, `Talentum-<version>-macOS-arm64.dmg`, `Talentum-<version>-macOS-x64.dmg` (plus the `.zip` of each Mac architecture), `Talentum-<version>-Linux-x86_64.AppImage` and `Talentum-<version>-Linux-amd64.deb` (electron-builder names the AppImage architecture `x86_64` and the `deb` architecture `amd64`), plus `Talentum-<version>-sbom.cdx.json`, the manifest, its signature and `SHA256SUMS.txt`. The app installs updates by itself on Windows and macOS; on Linux the notice links to the release page.
+
+### Rolling back
+
+The app never installs an older version by itself: a downgrade is refused even with a valid signature. Configurações > Atualizações explains the manual path and links to the release list. To go back, make an encrypted backup (Perfil > Dados e backup), download the previous version's installer from the release list and install it over the current one; installing keeps the data folder (`deleteAppDataOnUninstall` is off and the `deb` keeps the user's profile). **Open:** an older version does not detect a database migrated by a newer one, and the migration runner only moves forward, so after a release with a schema migration the older version may fail to open the data; in that case reinstall the newer version. A rollback that also restores the pre-migration restore point needs its own design.
+
+To withdraw a bad release, follow [Incident response](SECURITY.md#incident-response), "Compromised or broken release".
+
+### First installer: installation, first use, security and known limitations
+
+This is the text the first release notes and the downloads page must carry (in pt-BR there), kept here as the source.
+
+**Install**
+
+| System | File | Steps | Warning you will see while the installer is not code-signed |
+| --- | --- | --- | --- |
+| Windows 10/11 x64 | `Talentum-<v>-Windows-x64.exe` | run it, choose the folder, finish | SmartScreen: "O Windows protegeu o computador". Check the SHA-256 first, then `Mais informações` > `Executar assim mesmo` |
+| macOS 13 or later (Electron 45), Apple silicon or Intel | `Talentum-<v>-macOS-arm64.dmg` or `-x64.dmg` (pick the Mac's chip: Apple menu > Sobre este Mac) | open the DMG, drag Talentum to Aplicativos | Gatekeeper blocks it as unidentified. After checking the SHA-256: try to open it once, then Ajustes do Sistema > Privacidade e Segurança > `Abrir Mesmo Assim` (on macOS 15 the Control-click shortcut no longer bypasses it) |
+| Ubuntu/Debian x64 | `Talentum-<v>-Linux-amd64.deb` (recommended) | `sudo apt install ./Talentum-<v>-Linux-amd64.deb` | none |
+| Other Linux x64 | `Talentum-<v>-Linux-x86_64.AppImage` | `chmod +x` and run | on Ubuntu 24.04 and later it does not start (Chromium sandbox under AppArmor); use the `deb` |
+
+**First use.** Talentum opens locked: create the local password and write down the one-time recovery code (nobody, including the project, can recover the data without one of them), optionally add an authenticator app, then answer the first-access questions. Everything stays in the encrypted database on the computer; there is no account to create for local use.
+
+**Security.** Financial data never leaves the computer. The update check reads only GitHub's public release list and sends no personal data. An update is installed only after the signed manifest and the file hash check out; otherwise the app links to the release page. Check every downloaded file against `SHA256SUMS.txt`.
+
+**Known limitations.** Installers are not code-signed by Windows or Apple yet (warnings above). In-app installation works only after the release key exists. No automatic installation on Linux; the notice links to the release page. No differential updates. Rolling back across a database migration is not supported (see above). The bare AppImage does not start on Ubuntu 24.04+.
+
+### Operating-system code signing (Planned)
+
+**macOS.** Building requires a Mac; build each architecture on a Mac of that architecture (Apple silicon for `arm64`, Intel for `x64`), so the Prisma engines bundled match. `build.mac` enables the hardened runtime with `packaging/entitlements.mac.plist` (only `com.apple.security.cs.allow-jit`) and `notarize: true`. Signing needs a Developer ID Application certificate in the Mac's keychain (or `CSC_LINK`/`CSC_KEY_PASSWORD`), and notarization reads Apple credentials only from the environment (`APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, preferred, or `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`). None of these values ever enters the repository, `.env.example` or a log. Without them the build is unsigned, Gatekeeper blocks it on other Macs, and it serves only for local testing. Without a Mac, the `Desktop` workflow builds both architectures on GitHub's macOS runners ([Desktop packages](#desktop-packages)).
+
+**Windows.** Authenticode signing needs a code-signing certificate (an EV or cloud-HSM certificate builds SmartScreen reputation fastest). Neither the certificate nor its password enters the repository; when it exists, the `Desktop` workflow gains a signing step reading it from the `release` environment only.
 
 ## Desktop packages
 
-Status: **Current** in code (2026-11-21). **Planned**: the first green run of the workflow on Windows and macOS.
+Status: **Current** in code (backend in `utilityProcess`, `runAsNode` off and `app.asar` since 2026-11-30). The workflow built and smoke-tested all four packages green on pull requests #27 and #28 with the earlier `ELECTRON_RUN_AS_NODE` backend; its first run with the `utilityProcess` backend and the ASAR fuses is still to be seen (**Open**).
 
-Each package is built on its own system, so the libSQL and Prisma native binaries inside it are that system's. The `Desktop` workflow (`.github/workflows/desktop.yml`) runs on manual dispatch and on pull requests or `main` pushes that touch `electron/`, `packaging/`, `prisma/`, the desktop scripts, `next.config.ts`, `package.json` or the lockfile:
+Each package is built on its own system, so the libSQL and Prisma native binaries inside it are that system's. The `Desktop` workflow (`.github/workflows/desktop.yml`) runs on manual dispatch, on pull requests or `main` pushes that touch `electron/`, `packaging/`, `prisma/`, the desktop scripts, `next.config.ts`, `package.json` or the lockfile, and as a reusable workflow (`workflow_call`) from the `Release` workflow, which builds every release with these same jobs ([Releases](#release-workflow)):
 
 | Job | Runner | Output |
 | --- | --- | --- |
@@ -475,14 +569,27 @@ Every job runs `pnpm desktop:prepare`, `electron-builder … --publish never`, t
 
 `scripts/desktop-smoke.mjs` opens the package itself, with data in a temporary directory, never the person's profile:
 
-1. starts `resources/standalone/server.js` with the package's own Electron binary as Node, as `electron/main.cjs` does, and checks health, `403 BOOTSTRAP_DENIED` without the bootstrap secret, vault setup, an encrypted database file (the libSQL native binary loaded), profile and account creation, a synthetic PDF read in the isolated thread, lock and unlock;
-2. opens the executable, finds the loopback port its process tree listens on, checks health and the start page, and confirms the window stays open; then closes it.
+1. reads the fuse wire from the built binary (the executable on Windows and Linux, `Electron Framework` on macOS) and fails unless every fuse equals `build.electronFuses` (`runAsNode` off); checks that the app is an `app.asar`, that `resources/standalone/talentum-backend-entry.cjs` and `resources/migrations` exist;
+2. starts the package's backend in a utility process exactly as `electron/main.cjs` does (`startBackend` from `electron/backend.cjs`), from `scripts/desktop-smoke-host.cjs` running on the repository's Electron, the same version electron-builder packages. The packaged executable cannot do this for the test: with `runAsNode` off it no longer runs `server.js` as Node, and it gives its bootstrap secret to nobody but its own window. The host opens no window and loads no web content; on Linux it runs headless (`--ozone-platform=headless`) and with `--no-sandbox`, which only this host uses, because Ubuntu 24.04 refuses Chromium's sandbox for the Electron inside `node_modules`. Then it checks health, `403 BOOTSTRAP_DENIED` without the secret, vault setup, an encrypted database file (the libSQL native binary loaded), profile and account creation, a synthetic PDF read in the isolated thread, lock and unlock;
+3. opens the executable with a planted `TALENTUM_VAULT_FILE`, finds the loopback port its process tree listens on, checks health, that the app's own backend answers `403 BOOTSTRAP_DENIED` to a caller without the secret, the start page, and that the window stays open; on Linux it also reads the backend's `/proc/<pid>` entries: the process runs the package's executable, and its initial environment holds neither the bootstrap secret, nor `ELECTRON_RUN_AS_NODE`, nor the planted variable. Then it closes the app.
 
 The workflow sets `pnpm_config_node_linker=hoisted` in the job environment, so every pnpm command (pnpm checks and reinstalls dependencies before each script) keeps a flat `node_modules` without symbolic links, as electron-builder recommends for pnpm; a `--node-linker` flag on `pnpm install` alone is undone by the next script: the Windows package lost the links of pnpm's default layout, and replacing them with copies breaks pnpm's resolution (the server no longer finds `styled-jsx`). Development keeps the default layout. `desktop:prepare` also copies the libSQL native package of the building system (`@libsql/<target>`), which Next's file tracing cannot see because libsql builds its name at run time (`tests/regression/packaged-app-loses-pnpm-links-and-native-libsql.test.mjs`).
 
-**Open (Linux AppImage on Ubuntu 24.04 and later):** Ubuntu restricts unprivileged user namespaces through AppArmor, and Chromium refuses to start its sandbox there unless `chrome-sandbox` is owned by root with mode 4755 or an AppArmor profile allows the app. The `deb` handles both in its post-install script; a bare AppImage does not, so on those systems the `deb` is the supported package. Turning the sandbox off (`--no-sandbox`) is not an accepted workaround.
+**Linux package per distribution (Current).** Ubuntu 24.04 and later restrict unprivileged user namespaces through AppArmor, and Chromium refuses to start its sandbox there unless `chrome-sandbox` is owned by root with mode 4755 or an AppArmor profile allows the app. The `deb` handles both in its post-install script; a bare AppImage cannot. So the `deb` is the package for Ubuntu, Debian, Linux Mint and Pop!_OS, and the AppImage serves distributions without that restriction (Fedora, Arch, openSUSE and others). `/downloads` says so on each package (`package_format`, D1 migration `0005`), and the workflow tests the AppImage with the restriction lifted, as on those distributions. Turning the sandbox off (`--no-sandbox`) is not an accepted workaround.
 
-Test artifacts are not releases: they are unsigned, Windows SmartScreen warns about them, and on macOS Gatekeeper blocks them until the quarantine attribute is removed (Control-click > Abrir, or `xattr -dr com.apple.quarantine /Applications/Talentum.app`). Run them only on test machines.
+**What people install is what gets tested.** After the build, Windows runs the real NSIS wizard (three screens photographed), installs silently for the current user (`%LOCALAPPDATA%\Programs\Talentum`, Start menu shortcut checked) and smoke-tests the installed app; macOS opens the DMG's Finder window (photographed), copies `Talentum.app` to `/Applications` and smoke-tests it there; Linux installs the `deb` with `apt` and tests `/opt/Talentum`, then extracts and tests the AppImage. Screenshots go to the small artifact `telas-<system>-<arch>`.
+
+**Signing (Planned: needs certificates).** `scripts/desktop-build.mjs` signs when the repository secrets exist and leaves the build unsigned otherwise. The workflow passes the secrets only to builds of `main` or manual runs from `main`, never to pull requests, so unreviewed code never reaches a certificate. After a signed build it checks `Get-AuthenticodeSignature` on Windows and `codesign --verify --deep --strict` plus `spctl --assess` on macOS, and fails if the signature is not valid. Secrets, set only by the maintainer in the repository settings:
+
+| Secret | Content |
+| --- | --- |
+| `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` | Windows code signing certificate (`.pfx`, base64) and its password. Options: a commercial OV/EV certificate, Azure Trusted Signing, or the free SignPath Foundation programme for open-source projects (needs electron-builder's custom signing hook instead of a `.pfx`) |
+| `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD` | "Developer ID Application" certificate (`.p12`, base64) and its password, from the Apple Developer Program (paid yearly membership) |
+| `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | App Store Connect API key (contents of the `.p8`), its key ID and issuer ID, for notarization |
+
+**Licenses shipped with every package (Current).** `desktop:prepare` runs `scripts/third-party-notices.mjs`, which writes `THIRD_PARTY_NOTICES.txt` (name, version, licence, page and licence text of each production dependency, from `pnpm licenses list --prod`; about 156 packages under MIT, Apache-2.0, BSD, ISC, MPL-2.0, CC-BY-4.0, OFL-1.1 and LGPL-3.0) and copies `LICENSE`; both go to `resources/licencas`. Electron and Chromium add `LICENSE.electron.txt` and `LICENSES.chromium.html`. The LGPL-3.0 component is libvips, loaded dynamically by `sharp`; its notice and source page are in the file (`tests/regression/installers-missing-third-party-licenses.test.mjs`).
+
+Test artifacts are not releases: they are unsigned, Windows SmartScreen warns about them, and on macOS Gatekeeper blocks them until they are allowed in Ajustes do Sistema > Privacidade e Segurança > `Abrir Mesmo Assim` (macOS 15 removed the Control-click shortcut) or the quarantine attribute is removed (`xattr -dr com.apple.quarantine /Applications/Talentum.app`). Run them only on test machines.
 
 ## Definition of done
 

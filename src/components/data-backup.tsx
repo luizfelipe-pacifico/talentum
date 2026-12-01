@@ -497,7 +497,7 @@ export function DataBackupScreen() {
         </p>
         {profile.status === 'error' && (
           <p className="field-error" role="alert">
-            Não foi possível consultar o perfil local. Exportação e exclusão ficam indisponíveis até a consulta responder.
+            Não foi possível consultar o perfil deste computador. Exportação e exclusão ficam indisponíveis até a consulta responder.
           </p>
         )}
       </section>

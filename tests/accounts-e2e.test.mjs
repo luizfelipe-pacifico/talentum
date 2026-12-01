@@ -93,14 +93,16 @@ test('contas, saldos e chaves PIX', options, async (t) => {
   });
 
   await t.test('registrar saldo novo preserva o anterior', async () => {
-    const created = await call('POST', `/api/accounts/${accountId}/balance-snapshots`, { balanceCents: '99900' });
+    // O cliente não escolhe a origem: um saldo digitado nunca vira "do extrato".
+    const created = await call('POST', `/api/accounts/${accountId}/balance-snapshots`, { balanceCents: '99900', source: 'BANK_REPORTED' });
     assert.equal(created.status, 201);
+    assert.equal(created.payload.snapshot.source, 'USER_DECLARED');
 
     const history = await call('GET', `/api/accounts/${accountId}/balance-snapshots`);
     assert.equal(history.status, 200);
     assert.ok(history.payload.snapshots.length >= 2, 'cada saldo é um fato datado, não uma sobrescrita');
     assert.equal(history.payload.snapshots[0].balanceCents, '99900');
-    assert.equal(history.payload.snapshots[0].fromImport, false, 'saldo informado à mão não vem de lote');
+    assert.equal(history.payload.snapshots[0].source, 'USER_DECLARED', 'saldo digitado pela pessoa não vem de extrato');
   });
 
   await t.test('edita a conta e recusa moeda incompatível com o histórico', async () => {

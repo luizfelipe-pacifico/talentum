@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { db } from '@/server/db';
 import { fail, guardWithProfile, isDenied, ok } from '@/server/http';
-import { inspectStatement } from '@/server/import/inspect';
 import { inspectStatementFile } from '@/server/import/inspect-file';
 import { findSavedMapping, rememberMapping } from '@/server/import/mapping-profiles';
 import { ImportPersistError, isUniqueViolation, persistImport } from '@/server/import/persist';
@@ -96,7 +95,8 @@ export async function POST(request: Request) {
     const saved = await findSavedMapping(guarded.profileId, inspection.headerSignature);
     if (saved) {
       try {
-        inspection = inspectStatement(upload.bytes, {
+        // A releitura também roda na thread isolada, dentro do mesmo prazo.
+        inspection = await inspectStatementFile(upload.bytes, {
           mapping: saved.mapping,
           dialect: { ...saved.dialect, ...upload.dialect },
           deadline,

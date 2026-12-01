@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { E2E_PORT, E2E_VAULT_PASSWORD, setUpVault } from './e2e-vault.mjs';
@@ -13,7 +13,15 @@ import { E2E_PORT, E2E_VAULT_PASSWORD, setUpVault } from './e2e-vault.mjs';
    sintética de `scripts/e2e-vault.mjs` (sobrescrevível por
    TALENTUM_E2E_VAULT_PASSWORD), para os testes e o teste manual conseguirem
    desbloquear. Com TALENTUM_E2E_SKIP_VAULT_SETUP=1 o cofre não é criado e a
-   primeira tela é "Proteja seus dados", para testar o primeiro uso. */
+   primeira tela é "Proteja seus dados", para testar o primeiro uso.
+
+   Dois modos (TALENTUM_E2E_SERVER): `dev`, o `next dev` de sempre, e
+   `production`, que roda `next build` e depois `next start`, o mesmo servidor
+   que o pacote instalado usa. O CI usa `production` por padrão: com `next dev`
+   a suíte passava dos 20 minutos do job, porque o servidor compila cada rota
+   sob demanda e cresce em memória a cada página
+   (tests/regression/e2e-suite-exceeds-ci-time-on-next-dev.test.mjs). Fora do
+   CI o padrão segue `dev`, que acompanha as edições sem rebuild. */
 
 const directory = resolve('temp', 'e2e');
 const databaseUrl = 'file:../temp/e2e/talentum-e2e.db';
@@ -37,11 +45,24 @@ if (!readFileSync(nextEnvFile, 'utf8').includes('.next-e2e')) copyFileSync(nextE
 // O aviso de nova versão não consulta o GitHub durante os testes.
 const env = { ...process.env, DATABASE_URL: databaseUrl, TALENTUM_NEXT_DIST_DIR: '.next-e2e', TALENTUM_UPDATE_CHECK: 'off' };
 
-const server = spawn(
-  process.execPath,
-  [resolve('node_modules', 'next', 'dist', 'bin', 'next'), 'dev', '--hostname', '127.0.0.1', '--port', String(E2E_PORT)],
-  { stdio: 'inherit', env },
-);
+const mode = process.env.TALENTUM_E2E_SERVER || (process.env.CI ? 'production' : 'dev');
+if (mode !== 'dev' && mode !== 'production') throw new Error(`TALENTUM_E2E_SERVER inválido: ${mode} (use dev ou production)`);
+const next = resolve('node_modules', 'next', 'dist', 'bin', 'next');
+const listen = ['--hostname', '127.0.0.1', '--port', String(E2E_PORT)];
+
+if (mode === 'production') {
+  console.log('[e2e] Gerando o build de produção em .next-e2e...');
+  const build = spawnSync(process.execPath, [next, 'build'], { stdio: 'inherit', env: { ...env, NODE_ENV: 'production' } });
+  if (build.status !== 0) {
+    if (existsSync(nextEnvBackup)) copyFileSync(nextEnvBackup, nextEnvFile);
+    process.exit(build.status ?? 1);
+  }
+}
+
+const server = spawn(process.execPath, [next, mode === 'production' ? 'start' : 'dev', ...listen], {
+  stdio: 'inherit',
+  env: mode === 'production' ? { ...env, NODE_ENV: 'production' } : env,
+});
 
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.kill(signal));
 server.on('exit', (code) => {

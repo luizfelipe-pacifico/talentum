@@ -51,16 +51,20 @@ export async function deleteMe(ctx: Ctx) {
   const id = session.user_id;
   const t = now();
   await e.DB.batch([
-    e.DB.prepare("UPDATE feedback_posts SET status='DELETED',title='',body='',deleted_at=?,updated_at=? WHERE author_user_id=? AND status<>'DELETED'").bind(
+    // Inclui o texto que a moderação excluiu e guardava para revisão.
+    e.DB.prepare(
+      "UPDATE feedback_posts SET status='DELETED',title='',body='',deleted_at=?,updated_at=? WHERE author_user_id=? AND (status<>'DELETED' OR title<>'' OR body<>'')",
+    ).bind(
       t,
       t,
       id,
     ),
-    e.DB.prepare("UPDATE feedback_comments SET status='DELETED',body='',deleted_at=?,updated_at=? WHERE author_user_id=? AND status<>'DELETED'").bind(
+    e.DB.prepare("UPDATE feedback_comments SET status='DELETED',body='',deleted_at=?,updated_at=? WHERE author_user_id=? AND (status<>'DELETED' OR body<>'')").bind(
       t,
       t,
       id,
     ),
+    e.DB.prepare('DELETE FROM feedback_appeals WHERE appellant_user_id=?').bind(id),
     e.DB.prepare('DELETE FROM feedback_post_votes WHERE user_id=?').bind(id),
     e.DB.prepare('DELETE FROM feedback_comment_votes WHERE user_id=?').bind(id),
     e.DB.prepare('DELETE FROM download_grants WHERE user_id=?').bind(id),

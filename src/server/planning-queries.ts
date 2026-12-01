@@ -8,7 +8,7 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { db } from '@/server/db';
 import { committedCents, endOfMonth, riskFreeBalanceCents, type TransactionInput } from '@/server/dashboard-metrics';
-import { loadCommittedObligations, loadConsolidatedBalance, loadCoverage, toTransactionInput, transactionSelect } from '@/server/dashboard-queries';
+import { loadCommittedObligations, loadConsolidatedBalance, loadCoverage, loadSpendingTransactions } from '@/server/dashboard-queries';
 import { survivalStatus } from '@/server/debt-metrics';
 
 /* ── Validação de entrada ──────────────────────────────────────── */
@@ -75,13 +75,18 @@ export function civilDay(date: Date): string {
 
 /* ── Leituras ──────────────────────────────────────────────────── */
 
-/** Lançamentos do perfil no intervalo, só com as colunas que as fórmulas usam. */
-export async function loadTransactions(profileId: string, start: Date, end: Date): Promise<TransactionInput[]> {
-  const rows = await db.transaction.findMany({
-    where: { profileId, occurredOn: { gte: start, lte: end } },
-    select: transactionSelect,
-  });
-  return rows.map(toTransactionInput);
+/**
+ * Lançamentos do perfil no intervalo, só com as colunas que as fórmulas usam e
+ * só das contas na moeda de referência, como o painel (docs/PRODUCT.md, L-4):
+ * somar outra moeda como real distorceria orçamento, sobrevivência e metas.
+ * `accountsInOtherCurrency` conta as contas deixadas de fora, para a tela dizer.
+ */
+export async function loadTransactions(
+  profileId: string,
+  start: Date,
+  end: Date,
+): Promise<{ transactions: TransactionInput[]; accountsInOtherCurrency: number }> {
+  return loadSpendingTransactions(profileId, { start, end });
 }
 
 export { loadCoverage };

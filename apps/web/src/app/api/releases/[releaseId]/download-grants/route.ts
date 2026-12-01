@@ -1,6 +1,5 @@
 import { isArtifactUrl } from '../../../../../server/auth-flow';
 import { cloud } from '../../../../../server/cloudflare';
-import { NextResponse } from 'next/server';
 import { bffError, formText, redirectNoStore } from '../../../../../server/http';
 import { sameOrigin } from '../../../../../server/site-url';
 
@@ -14,22 +13,22 @@ import { sameOrigin } from '../../../../../server/site-url';
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 export async function POST(request: Request, ctx: { params: Promise<{ releaseId: string }> }) {
-  if (!sameOrigin(request.headers)) return bffError('forbidden', 403);
+  if (!sameOrigin(request.headers)) return bffError('FORBIDDEN', 403);
   const { releaseId } = await ctx.params;
   const form = await request.formData().catch(() => null);
   const artifactId = formText(form, 'artifactId');
-  if (!artifactId || !ID.test(artifactId) || !ID.test(releaseId)) return NextResponse.json({ error: 'invalid_artifact' }, { status:400, headers: { 'Cache-Control': 'no-store' } });
+  if (!artifactId || !ID.test(artifactId) || !ID.test(releaseId)) return bffError('INVALID_ARTIFACT', 400);
   const created = await cloud(
     `/api/releases/${encodeURIComponent(releaseId)}/download-grants`,
     { method: 'POST', body: JSON.stringify({ artifactId }) },
     true,
   );
-  if (!created.ok) return bffError('download_unavailable', created.status);
+  if (!created.ok) return bffError('DOWNLOAD_UNAVAILABLE', created.status);
   const { grant } = (await created.json()) as { grant?: string };
-  if (!grant) return bffError('download_unavailable', 502);
+  if (!grant) return bffError('DOWNLOAD_UNAVAILABLE', 502);
   const redeemed = await cloud('/api/download-grants/redeem', { method: 'POST', body: JSON.stringify({ grant }) }, true);
-  if (!redeemed.ok) return bffError('download_unavailable', redeemed.status);
+  if (!redeemed.ok) return bffError('DOWNLOAD_UNAVAILABLE', redeemed.status);
   const { downloadUrl } = (await redeemed.json()) as { downloadUrl?: unknown };
-  if (!isArtifactUrl(downloadUrl)) return bffError('download_unavailable', 502);
+  if (!isArtifactUrl(downloadUrl)) return bffError('DOWNLOAD_UNAVAILABLE', 502);
   return redirectNoStore(downloadUrl, 303);
 }

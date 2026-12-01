@@ -12,7 +12,8 @@ import { NotificationBell } from '@/components/notifications';
 import { UpdateNotice } from '@/components/update-notice';
 import { LockNowButton } from '@/components/vault-gate';
 import { WindowControls, WindowStateClasses } from '@/components/window-controls';
-import { NAV, THEME_OPTIONS } from '@/lib/demo-data';
+import { NAV, TAB_BAR, THEME_OPTIONS } from '@/lib/demo-data';
+import { handleSpatialKey } from '@/lib/spatial-navigation';
 import { activeTab as findActiveTab, isActive, pageMeta, tabsFor } from '@/lib/navigation';
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -23,6 +24,7 @@ export function AppShell({ children }: { children: ReactNode }) {
      estado da gaveta e o que o CSS não resolve: rótulos visíveis, foco preso,
      Esc, fechar ao navegar e tirar a gaveta fechada do teclado. */
   const [narrow, setNarrow] = useState(false);
+  const [hoverless, setHoverless] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const sidebarRef = useRef<HTMLElement>(null);
 
@@ -33,6 +35,23 @@ export function AppShell({ children }: { children: ReactNode }) {
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
   }, []);
+
+  /* Sem hover (toque, TV), o nome de um item recolhido só existiria no
+     `title`, que só aparece ao passar o mouse: o menu fica sempre aberto. */
+  useEffect(() => {
+    const media = window.matchMedia('(hover: none)');
+    const update = () => setHoverless(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+
+  // Modo TV: as setas do controle remoto movem o foco (src/lib/spatial-navigation.ts).
+  useEffect(() => {
+    if (!app.tv) return;
+    window.addEventListener('keydown', handleSpatialKey);
+    return () => window.removeEventListener('keydown', handleSpatialKey);
+  }, [app.tv]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: closes the drawer whenever the route changes; pathname is the trigger, not a value read inside
   useEffect(() => {
@@ -55,15 +74,19 @@ export function AppShell({ children }: { children: ReactNode }) {
   const meta = pageMeta(pathname);
   const tabs = tabsFor(pathname);
   const activeTab = findActiveTab(pathname);
-  // Na gaveta os rótulos aparecem sempre; recolher só vale para a barra fixa.
-  const expanded = !app.collapsed || narrow;
+  // A TV é lida a distância, sem ponteiro: conta como tela sem hover.
+  const noHover = hoverless || app.tv;
+  // Na gaveta os rótulos aparecem sempre; recolher só vale para a barra fixa
+  // e para telas com hover, onde o `title` nomeia cada ícone.
+  const expanded = !app.collapsed || narrow || noHover;
+  const tabBarActive = TAB_BAR.some((item) => isActive(pathname, item.href));
 
   const title = meta.title;
   const context =
     app.survival && pathname === '/' ? 'Prioridade hoje: quitar a dívida de maior custo' : meta.context;
 
   return (
-    <div className="shell" data-nav={narrow && navOpen ? 'open' : 'closed'} style={{ ['--sidebar-w' as string]: app.collapsed ? '76px' : '248px' }}>
+    <div className="shell" data-nav={narrow && navOpen ? 'open' : 'closed'} style={{ ['--sidebar-w' as string]: expanded ? '248px' : '76px' }}>
       <aside
         ref={sidebarRef}
         id="navegacao-principal"
@@ -179,6 +202,19 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
 
           <div className="row-tight">
+            {/* Ocultar valores, como o olho do Nubank e do Itaú: o rótulo é fixo e
+                o estado vai em aria-pressed (src/lib/hide-amounts.ts). */}
+            <button
+              type="button"
+              className="icon-button"
+              onClick={app.toggleAmountsHidden}
+              aria-pressed={app.amountsHidden}
+              aria-label="Ocultar valores"
+              title={app.amountsHidden ? 'Valores ocultos. Selecione para mostrar' : 'Ocultar valores'}
+            >
+              <i className={`bi ${app.amountsHidden ? 'bi-eye-slash' : 'bi-eye'}`} aria-hidden="true" />
+            </button>
+
             {app.offline && (
               <span className="chip chip-info chip-lg">
                 <i className="bi bi-wifi-off" />
@@ -204,12 +240,13 @@ export function AppShell({ children }: { children: ReactNode }) {
               <i className="bi bi-chevron-down theme-select-chevron" aria-hidden="true" />
             </label>
 
-            <Link href="/perfil" className="avatar-button" aria-label="Configurar perfil local">
+            <Link href="/perfil" className="avatar-button" aria-label="Configurar perfil">
+              {/* Ícone de pessoa, não iniciais inventadas; sem seta, porque é um link e não um menu.
+                  tests/regression/profile-button-placeholder-and-false-menu.test.mjs */}
               <span className="avatar" aria-hidden="true">
-                --
+                <i className="bi bi-person" />
               </span>
               <span>Configurar perfil</span>
-              <i className="bi bi-chevron-down" style={{ fontSize: 11, color: 'var(--ink2)' }} />
             </Link>
 
             <WindowControls position="end" />
@@ -234,7 +271,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
 
         <main className="content">
-          <div className="content-inner">
+          {/* Trocar "Ocultar valores" redesenha a tela, para que todo valor já
+              mostrado passe de novo pela máscara de formatCents. */}
+          <div className="content-inner" key={app.amountsHidden ? 'valores-ocultos' : 'valores-visiveis'}>
             {tabs && (
               <nav className="tabs" aria-label={`Seções de ${meta.title}`}>
                 {tabs.map((tab) => (
@@ -247,9 +286,32 @@ export function AppShell({ children }: { children: ReactNode }) {
             {children}
           </div>
         </main>
+
+        {/* Celular: barra inferior com as áreas mais usadas e "Mais", que abre
+            o menu completo de baixo para cima (Material navigation bar; Apple
+            HIG tab bars; apps do Itaú e do Banco do Brasil). */}
+        <nav className="tab-bar" aria-label="Áreas mais usadas">
+          {TAB_BAR.map((item) => (
+            <Link key={item.href} href={item.href} className="tab-bar-item" aria-current={isActive(pathname, item.href) ? 'page' : undefined}>
+              <i className={`bi ${item.icon}`} aria-hidden="true" />
+              <span>{item.label}</span>
+            </Link>
+          ))}
+          <button
+            type="button"
+            className="tab-bar-item"
+            data-active={!tabBarActive || navOpen ? 'true' : undefined}
+            onClick={() => setNavOpen((open) => !open)}
+            aria-expanded={navOpen}
+            aria-controls="navegacao-principal"
+          >
+            <i className="bi bi-three-dots" aria-hidden="true" />
+            <span>Mais</span>
+          </button>
+        </nav>
       </div>
 
-      <Overlays />
+      <Overlays key={app.amountsHidden ? 'valores-ocultos' : 'valores-visiveis'} />
       <UpdateNotice />
     </div>
   );

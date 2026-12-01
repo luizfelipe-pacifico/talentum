@@ -33,7 +33,7 @@ export async function GET(request: Request, context: Context) {
     where: { accountId: account.id, account: { profileId: guarded.profileId } },
     orderBy: [{ capturedAt: 'desc' }, { id: 'desc' }],
     take: 60,
-    select: { id: true, balanceCents: true, capturedAt: true, importBatchId: true, createdAt: true },
+    select: { id: true, balanceCents: true, capturedAt: true, source: true, createdAt: true },
   });
 
   return ok({
@@ -43,8 +43,9 @@ export async function GET(request: Request, context: Context) {
       balanceCents: snapshot.balanceCents.toString(),
       capturedAt: snapshot.capturedAt.toISOString(),
       createdAt: snapshot.createdAt.toISOString(),
-      // Distingue saldo vindo de extrato de saldo informado à mão.
-      fromImport: snapshot.importBatchId !== null,
+      // `BANK_REPORTED` veio de extrato importado; `USER_DECLARED` foi digitado
+      // pela pessoa (docs/PRODUCT.md, L-3).
+      source: snapshot.source,
     })),
   });
 }
@@ -65,11 +66,13 @@ export async function POST(request: Request, context: Context) {
       accountId: account.id,
       balanceCents: BigInt(parsed.data.balanceCents),
       capturedAt: parsed.data.capturedAt ? new Date(parsed.data.capturedAt) : new Date(),
-      // Sem lote: este saldo foi declarado, e a reversão de importação não o
-      // apaga (docs/DATABASE.md, invariante 6).
+      // Sem lote: este saldo foi digitado pela pessoa, e a reversão de
+      // importação não o apaga. A origem nunca vem do cliente: quem digita
+      // não pode declarar que o número veio do banco (docs/PRODUCT.md, L-3).
       importBatchId: null,
+      source: 'USER_DECLARED',
     },
-    select: { id: true, balanceCents: true, capturedAt: true },
+    select: { id: true, balanceCents: true, capturedAt: true, source: true },
   });
 
   return ok(
@@ -78,6 +81,7 @@ export async function POST(request: Request, context: Context) {
         id: snapshot.id,
         balanceCents: snapshot.balanceCents.toString(),
         capturedAt: snapshot.capturedAt.toISOString(),
+        source: snapshot.source,
       },
     },
     201,

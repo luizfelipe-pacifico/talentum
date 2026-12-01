@@ -7,6 +7,11 @@ const nextConfig: NextConfig = {
      `prisma/` pela raiz inteira e copiava cópias de trabalho de agentes,
      pacotes antigos e dados de teste para o pacote. Nada disso é do app.
      tests/regression/packaged-app-cannot-open-database.test.mjs */
+  /* A raiz do rastreamento é sempre a pasta do projeto. Numa cópia de trabalho
+     do repositório dentro de outra, o Next tomava o lockfile de cima como raiz
+     e punha o server.js do standalone numa subpasta que o pacote descarta.
+     tests/regression/standalone-server-nested-in-worktree.test.mjs */
+  outputFileTracingRoot: process.cwd(),
   outputFileTracingExcludes: {
     '*': ['.claude/**', 'release/**', 'temp/**', '.next-*/**', 'playwright-report/**', 'test-results/**', 'design/**'],
   },

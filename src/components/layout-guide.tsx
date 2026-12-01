@@ -205,7 +205,7 @@ border: 1px solid var(--line);`}
         >
           <div className="swatch-grid">
             <Swatch token="--ok" name="Sucesso" light="#4A6741" dark="#8FB283" use="Conciliado, meta atingida, pilar equilibrado" />
-            <Swatch token="--warn" name="Aviso" light="#8A6D1B" dark="#D9A93E" use="Vencimento próximo, dado desatualizado" />
+            <Swatch token="--warn" name="Aviso" light="#7D6217" dark="#D9A93E" use="Vencimento próximo, dado desatualizado" />
             <Swatch token="--err" name="Erro" light="#8B1E1E" dark="#E08C8C" use="Falha, conta vencida, ação destrutiva" />
             <Swatch token="--info" name="Informação" light="#3E5C76" dark="#8FB4CE" use="Explicação de cálculo e contexto" />
           </div>
@@ -400,7 +400,7 @@ border: 1px solid var(--line);`}
           code={`<button className="btn btn-primary">Importar extrato</button>
 <button className="btn btn-neutral">Cadastrar posição</button>
 <button className="btn">Filtrar</button>
-<button className="btn btn-danger">Desfazer lote</button>
+<button className="btn btn-danger">Desfazer importação</button>
 <button className="btn-link">Entender o cálculo</button>`}
         >
           <button type="button" className="btn btn-primary">
@@ -415,7 +415,7 @@ border: 1px solid var(--line);`}
           </button>
           <button type="button" className="btn btn-danger">
             <i className="bi bi-arrow-counterclockwise" aria-hidden="true" />
-            Desfazer lote
+            Desfazer importação
           </button>
           <button type="button" className="btn-link">
             Entender o cálculo
@@ -556,7 +556,7 @@ border: 1px solid var(--line);`}
             <article className="card">
               <p className="eyebrow">Média de gastos diária</p>
               <p className="figure"><span className="figure-symbol">R$</span><span className="figure-value">85,00</span></p>
-              <p className="small muted">Calculada pelo backend no mês atual.</p>
+              <p className="small muted">Calculada com os lançamentos confirmados do mês atual.</p>
               <span className="chip">
                 <i className="bi bi-dash" aria-hidden="true" />
                 Sem meta configurada
@@ -577,7 +577,7 @@ border: 1px solid var(--line);`}
         >
           <section className="card card-flush" style={{ width: '100%' }}>
             <div className="card-header">
-              <h3 className="h-display">Lançamentos do lote</h3>
+              <h3 className="h-display">Lançamentos da importação</h3>
               <span className="chip chip-info">
                 <i className="bi bi-funnel" aria-hidden="true" />
                 Filtro aplicado
@@ -646,7 +646,7 @@ border: 1px solid var(--line);`}
           <div className="stack" style={{ width: '100%' }}>
             <div className="callout callout-info">
               <i className="bi bi-hdd" aria-hidden="true" />
-              <p className="small">Seus dados financeiros permanecem no SQLite deste dispositivo.</p>
+              <p className="small">Seus dados financeiros ficam neste computador, cifrados com a sua senha.</p>
             </div>
             <div className="callout callout-warn">
               <i className="bi bi-cone-striped" aria-hidden="true" />
@@ -664,7 +664,7 @@ border: 1px solid var(--line);`}
             </div>
             <div className="callout callout-ok">
               <i className="bi bi-check2-circle" aria-hidden="true" />
-              <p className="small">Lote importado. Nenhum item ficou pendente de conciliação.</p>
+              <p className="small">Extrato importado. Nenhum lançamento ficou esperando conciliação.</p>
             </div>
           </div>
         </Spec>
@@ -751,7 +751,7 @@ border: 1px solid var(--line);`}
                   <tr className="selected">
                     <td>
                       Estabelecimento de amostra
-                      <span className="cell-sub">Importado do lote 001</span>
+                      <span className="cell-sub">Importado do extrato de novembro</span>
                     </td>
                     <td>
                       <span className="chip chip-warn">
@@ -782,7 +782,7 @@ border: 1px solid var(--line);`}
 
         <Spec
           title="Campos"
-          hint=".field-amount para valores; sempre em centavos no backend, nunca Float."
+          hint="Digite o valor em reais, com vírgula para os centavos."
           block
           code={`<label className="field">Categoria
   <select> ... </select>
@@ -934,7 +934,7 @@ border: 1px solid var(--line);`}
                 <p className="small">
                   <strong>Importação concluída</strong>
                 </p>
-                <p className="tiny muted">Evento de amostra · lote registrado no banco local</p>
+                <p className="tiny muted">Evento de amostra · importação registrada neste computador</p>
               </div>
             </li>
             <li>
@@ -1034,7 +1034,7 @@ app.open('notif');     // drawer de notificações`}
           <section className="card card-lg empty" style={{ width: '100%' }}>
             <i className="bi bi-receipt" aria-hidden="true" />
             <h3 className="h-display">Nenhum lançamento</h3>
-            <p className="muted">As transações aparecerão somente depois de persistidas pelo backend local.</p>
+            <p className="muted">Os lançamentos aparecem depois que você importar um extrato ou lançar um valor.</p>
             <button type="button" className="btn btn-primary">
               Importar extrato
             </button>
@@ -1057,7 +1057,7 @@ app.open('notif');     // drawer de notificações`}
             <section className="card empty">
               <i className="bi bi-exclamation-triangle" aria-hidden="true" />
               <h3 className="h-display">Não foi possível consultar</h3>
-              <p className="muted">O backend local não respondeu. Tente novamente em instantes.</p>
+              <p className="muted">Nada foi alterado. Tente de novo em instantes.</p>
               <button type="button" className="btn btn-neutral">
                 Tentar novamente
               </button>
@@ -1075,7 +1075,7 @@ app.open('notif');     // drawer de notificações`}
 
         <Spec
           title="Offline"
-          hint="O produto é local-first: quase tudo continua funcionando. Diga o que segue disponível, não apenas o que caiu."
+          hint="Quase tudo funciona sem internet: diga o que segue disponível, não apenas o que caiu."
           block
         >
           <div className="callout callout-info" style={{ width: '100%' }}>

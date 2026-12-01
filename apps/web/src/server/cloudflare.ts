@@ -1,6 +1,6 @@
-import { cookies, headers } from 'next/headers'; import { ACCESS_COOKIE, clientIp } from './session'; import { fetchWorker,workerBaseUrl } from './worker-fetch';
+import { cookies, headers } from 'next/headers'; import { ACCESS_COOKIE, clientIp } from './session'; import { fetchWorker,workerBaseUrl } from './worker-fetch'; import { bffError } from './errors';
 export { cookieOptions } from './session';
-const unconfigured=()=>Response.json({error:{code:'WORKER_NOT_CONFIGURED'}},{status:503});
+const unconfigured=()=>bffError('WORKER_NOT_CONFIGURED', 503);
 const shared=()=>process.env.CLOUDFLARE_BFF_SHARED_SECRET??'';
 /* O IP de quem acessou a LP segue ao Worker para que o rate limit conte pessoas, não o servidor do BFF. */
 const origin=async():Promise<Record<string,string>>=>{const ip=clientIp(await headers());return ip?{'X-Talentum-Client-IP':ip}:{}};

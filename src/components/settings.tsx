@@ -1,6 +1,6 @@
 'use client';
 
-/* Configurações: aparência, notificações e sobre.
+/* Configurações: aparência (tema, modo TV e "Ocultar valores"), notificações, atualizações e sobre.
 
    As preferências de notificação seguem o painel de notificações do sistema
    (macOS, iOS, Android): um interruptor geral de silêncio e um por tipo, cada
@@ -12,6 +12,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useApp } from '@/components/app-state';
 import { callApi, getJson } from '@/lib/api-client';
+import { UpdateChannelCard } from '@/components/update-settings';
 import { WindowPreferencesCard } from '@/components/window-controls';
 
 type KindPreference = { kind: string; label: string; description: string; enabled: boolean };
@@ -131,6 +132,29 @@ export function SettingsScreen() {
             <option>Sistema</option>
           </select>
         </label>
+        <label className="field">
+          Modo TV
+          <select value={app.tvMode} onChange={(event) => app.setTvMode(event.target.value as typeof app.tvMode)} aria-describedby="modo-tv-ajuda">
+            <option value="Automático">Automático</option>
+            <option value="Ligado">Ligado</option>
+            <option value="Desligado">Desligado</option>
+          </select>
+          <span className="field-hint" id="modo-tv-ajuda">
+            Letras maiores, margem nas bordas da tela e navegação pelas setas do controle remoto, para usar a
+            3 metros da tela. Automático liga quando o navegador é de uma TV.
+          </span>
+        </label>
+        <label className="check-field">
+          <input type="checkbox" checked={app.amountsHidden} onChange={app.toggleAmountsHidden} />
+          <span>
+            <strong>Ocultar valores</strong>
+            <br />
+            <span className="small muted">
+              Troca todo valor em reais por pontos, para abrir o Talentum perto de outras pessoas. O botão
+              com o ícone de olho faz o mesmo em qualquer tela.
+            </span>
+          </span>
+        </label>
       </section>
       <WindowPreferencesCard />
       <section className="card" id="notificacoes" aria-labelledby="titulo-notificacoes">
@@ -141,12 +165,13 @@ export function SettingsScreen() {
         </div>
         <NotificationPreferences />
       </section>
+      <UpdateChannelCard />
       <section className="card">
         <div className="card-header">
           <h2 className="h-display">Sobre</h2>
         </div>
         <p>Talentum · pré-alpha</p>
-        <p className="small muted">Piloto automático financeiro local-first e open-source.</p>
+        <p className="small muted">Piloto automático financeiro de código aberto, com os seus dados guardados neste computador.</p>
         <Link className="btn-link" href="/perfil/privacidade">
           Dados e backup
           <i className="bi bi-arrow-right-short" aria-hidden="true" />

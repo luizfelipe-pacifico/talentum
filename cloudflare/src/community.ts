@@ -7,6 +7,7 @@ import { idempotent } from './lib/idempotency.ts';
 import { BUCKETS, limit } from './lib/limits.ts';
 import { boundedText, excerpt, opaqueId } from './lib/text.ts';
 import { requireTurnstile } from './lib/turnstile.ts';
+import { moderationTrail, parseRule, requireModerator, resolveAppealsOnRestore, withdrawAppeals } from './moderation.ts';
 
 /* Comunidade de feedback (Stage 20; docs/SECURITY.md, Feedback community).
 
@@ -14,7 +15,11 @@ import { requireTurnstile } from './lib/turnstile.ts';
    (ID do perfil e nome público; nunca e-mail, sujeito OAuth, IP ou ID da
    conta). Escrita exige sessão; criação exige Turnstile e chave de
    idempotência; toda escrita tem rate limit por pessoa. Texto é puro: o Worker
-   normaliza e limita, a LP escapa na saída. Exclusão é lápide. */
+   normaliza e limita, a LP escapa na saída. Exclusão é lápide.
+
+   Conteúdo oculto pela moderação continua visível para quem o escreveu, que
+   vê a decisão e pode pedir revisão (appeals.ts). A exclusão pela moderação
+   guarda o texto pelo prazo de revisão; o cron o apaga depois. */
 
 const PAGE = 20;
 const enc = new TextEncoder();
@@ -103,7 +108,8 @@ export async function listPosts(ctx: Ctx) {
 
 async function visiblePost(e: Env, postId: string, viewer: string | null, moderator: boolean) {
   const row = await e.DB.prepare(`${POST_SELECT} WHERE p.id=?`).bind(viewer ?? '', postId).first<PostRow>();
-  if (!row || row.status === 'DELETED' || (row.status === 'HIDDEN' && !moderator)) return deny('POST_NOT_FOUND', 404);
+  // Oculta: só a moderação e quem escreveu (para ler a decisão e pedir revisão).
+  if (!row || row.status === 'DELETED' || (row.status === 'HIDDEN' && !moderator && row.author_user_id !== viewer)) return deny('POST_NOT_FOUND', 404);
   return row;
 }
 
@@ -137,7 +143,8 @@ export async function getPost(ctx: Ctx) {
   return json({
     post: { ...postSummary(post, viewer), body: post.body },
     comments: comments.results.map((c) => {
-      const visible = c.status === 'PUBLISHED' || (c.status === 'HIDDEN' && moderator);
+      const own = viewer !== null && viewer === c.author_user_id;
+      const visible = c.status === 'PUBLISHED' || (c.status === 'HIDDEN' && (moderator || own));
       return {
         id: c.id,
         parentCommentId: c.parent_comment_id,
@@ -147,7 +154,8 @@ export async function getPost(ctx: Ctx) {
         author: visible && c.profile_id ? { profileId: c.profile_id, publicName: c.public_name } : null,
         voteCount: c.vote_count,
         viewerHasVoted: c.viewer_voted === 1,
-        viewerIsAuthor: viewer !== null && viewer === c.author_user_id && c.status === 'PUBLISHED',
+        viewerIsAuthor: own && c.status === 'PUBLISHED',
+        viewerOwnsHidden: own && c.status === 'HIDDEN',
       };
     }),
     viewerCanModerate: moderator,
@@ -190,16 +198,14 @@ export async function updatePost(ctx: Ctx) {
   return json({ post: { id: postId } });
 }
 
-async function moderationTrail(e: Env, moderatorId: string, action: string, reason: string, target: { postId?: string; commentId?: string; reportId?: string }) {
-  await e.DB.prepare('INSERT INTO moderation_actions(id,moderator_user_id,report_id,post_id,comment_id,action,reason,created_at) VALUES(?,?,?,?,?,?,?,?)')
-    .bind(crypto.randomUUID(), moderatorId, target.reportId ?? null, target.postId ?? null, target.commentId ?? null, action, reason, now())
-    .run();
-  await record(
-    auditEvent(e, `MODERATION_${action}`, { type: target.commentId ? 'feedback_comment' : 'feedback_post', id: target.commentId ?? target.postId ?? null }, 'SUCCESS', moderatorId),
-  );
+/** Motivo e regra opcionais de uma exclusão pela moderação (`DELETE` com corpo JSON). */
+async function moderatorDeletion(ctx: Ctx) {
+  const input = await body(ctx.r);
+  const reason = input.reason === undefined || input.reason === '' ? 'Removido pela moderação' : boundedText(input.reason, 3, 500, 'INVALID_REASON');
+  return { reason, rule: parseRule(input.rule) };
 }
 
-/** DELETE /api/feedback/posts/:postId: autor ou moderação; lápide. */
+/** DELETE /api/feedback/posts/:postId [{reason?, rule?}]: autor apaga o texto na hora; moderação guarda o texto pelo prazo de revisão. */
 export async function deletePost(ctx: Ctx) {
   const session = await requireSession(ctx);
   await limit(ctx.e, BUCKETS.editUser, session.user_id);
@@ -209,11 +215,19 @@ export async function deletePost(ctx: Ctx) {
   const own = row.author_user_id === session.user_id;
   if (!own && !(await isModerator(ctx.e, session.user_id))) return deny('FORBIDDEN', 403);
   const t = now();
-  await ctx.e.DB.prepare("UPDATE feedback_posts SET status='DELETED',title='',body='',deleted_at=?,updated_at=? WHERE id=? AND status<>'DELETED'")
+  if (own) {
+    await ctx.e.DB.prepare("UPDATE feedback_posts SET status='DELETED',title='',body='',deleted_at=?,updated_at=? WHERE id=? AND status<>'DELETED'")
+      .bind(t, t, postId)
+      .run();
+    await withdrawAppeals(ctx.e, { postId });
+    await record(auditEvent(ctx.e, 'FEEDBACK_POST_DELETED', { type: 'feedback_post', id: postId }, 'SUCCESS', session.user_id));
+    return json({ ok: true });
+  }
+  const { reason, rule } = await moderatorDeletion(ctx);
+  const changed = await ctx.e.DB.prepare("UPDATE feedback_posts SET status='DELETED',deleted_at=?,updated_at=? WHERE id=? AND status<>'DELETED'")
     .bind(t, t, postId)
     .run();
-  if (own) await record(auditEvent(ctx.e, 'FEEDBACK_POST_DELETED', { type: 'feedback_post', id: postId }, 'SUCCESS', session.user_id));
-  else await moderationTrail(ctx.e, session.user_id, 'DELETE', 'Removido pela moderação', { postId });
+  if (changed.meta.changes === 1) await moderationTrail(ctx.e, session.user_id, 'DELETE', reason, { postId }, rule);
   return json({ ok: true });
 }
 
@@ -265,7 +279,7 @@ export async function updateComment(ctx: Ctx) {
   return json({ comment: { id: commentId } });
 }
 
-/** DELETE /api/feedback/comments/:commentId: autor ou moderação; lápide. */
+/** DELETE /api/feedback/comments/:commentId [{reason?, rule?}]: como `deletePost`. */
 export async function deleteComment(ctx: Ctx) {
   const session = await requireSession(ctx);
   await limit(ctx.e, BUCKETS.editUser, session.user_id);
@@ -277,11 +291,19 @@ export async function deleteComment(ctx: Ctx) {
   const own = row.author_user_id === session.user_id;
   if (!own && !(await isModerator(ctx.e, session.user_id))) return deny('FORBIDDEN', 403);
   const t = now();
-  await ctx.e.DB.prepare("UPDATE feedback_comments SET status='DELETED',body='',deleted_at=?,updated_at=? WHERE id=? AND status<>'DELETED'")
+  if (own) {
+    await ctx.e.DB.prepare("UPDATE feedback_comments SET status='DELETED',body='',deleted_at=?,updated_at=? WHERE id=? AND status<>'DELETED'")
+      .bind(t, t, commentId)
+      .run();
+    await withdrawAppeals(ctx.e, { commentId });
+    await record(auditEvent(ctx.e, 'FEEDBACK_COMMENT_DELETED', { type: 'feedback_comment', id: commentId }, 'SUCCESS', session.user_id));
+    return json({ ok: true });
+  }
+  const { reason, rule } = await moderatorDeletion(ctx);
+  const changed = await ctx.e.DB.prepare("UPDATE feedback_comments SET status='DELETED',deleted_at=?,updated_at=? WHERE id=? AND status<>'DELETED'")
     .bind(t, t, commentId)
     .run();
-  if (own) await record(auditEvent(ctx.e, 'FEEDBACK_COMMENT_DELETED', { type: 'feedback_comment', id: commentId }, 'SUCCESS', session.user_id));
-  else await moderationTrail(ctx.e, session.user_id, 'DELETE', 'Removido pela moderação', { commentId, postId: row.post_id });
+  if (changed.meta.changes === 1) await moderationTrail(ctx.e, session.user_id, 'DELETE', reason, { commentId, postId: row.post_id }, rule);
   return json({ ok: true });
 }
 
@@ -369,13 +391,6 @@ export async function profile(ctx: Ctx) {
   });
 }
 
-async function requireModerator(ctx: Ctx) {
-  const session = await requireSession(ctx);
-  if (!(await isModerator(ctx.e, session.user_id))) return deny('FORBIDDEN', 403);
-  await limit(ctx.e, BUCKETS.moderation, session.user_id);
-  return session;
-}
-
 /** GET /api/feedback/moderation/reports */
 export async function moderationQueue(ctx: Ctx) {
   await requireModerator(ctx);
@@ -414,11 +429,12 @@ const TRANSITIONS: Record<string, { from: string[]; to: string; posts: boolean; 
   REOPEN: { from: ['CLOSED'], to: 'PUBLISHED', posts: true, comments: false },
 };
 
-/** POST /api/feedback/moderation/actions {action, postId?|commentId?|reportId?, reason} */
+/** POST /api/feedback/moderation/actions {action, postId?|commentId?|reportId?, reason, rule?} */
 export async function moderate(ctx: Ctx) {
   const session = await requireModerator(ctx);
   const input = await body(ctx.r);
   const reason = boundedText(input.reason, 3, 500, 'INVALID_REASON');
+  const rule = parseRule(input.rule);
   const action = typeof input.action === 'string' ? input.action : '';
   const reportId = input.reportId ? opaqueId(input.reportId, 'REPORT_NOT_FOUND') : null;
   if (action === 'DISMISS') {
@@ -435,11 +451,16 @@ export async function moderate(ctx: Ctx) {
   if (commentId && !transition.comments) return deny('INVALID_ACTION', 400);
   const table = postId ? 'feedback_posts' : 'feedback_comments';
   const placeholders = transition.from.map(() => '?').join(',');
-  // Transição condicionada ao estado de origem: repetir a ação não muda nada.
-  await ctx.e.DB.prepare(`UPDATE ${table} SET status=?,updated_at=? WHERE id=? AND status IN (${placeholders})`)
+  // Transição condicionada ao estado de origem: repetir a ação não muda nada
+  // nem cria outra decisão (que a autora veria como uma segunda remoção).
+  const changed = await ctx.e.DB.prepare(`UPDATE ${table} SET status=?,updated_at=? WHERE id=? AND status IN (${placeholders})`)
     .bind(transition.to, now(), postId ?? commentId, ...transition.from)
     .run();
   if (reportId) await ctx.e.DB.prepare("UPDATE feedback_reports SET status='RESOLVED',resolved_at=? WHERE id=? AND status='OPEN'").bind(now(), reportId).run();
-  await moderationTrail(ctx.e, session.user_id, action, reason, { postId: postId ?? undefined, commentId: commentId ?? undefined, reportId: reportId ?? undefined });
+  if (changed.meta.changes === 1 || reportId) {
+    const target = { postId: postId ?? undefined, commentId: commentId ?? undefined, reportId: reportId ?? undefined };
+    await moderationTrail(ctx.e, session.user_id, action, reason, target, action === 'HIDE' ? rule : null);
+  }
+  if (action === 'RESTORE' && changed.meta.changes === 1) await resolveAppealsOnRestore(ctx.e, session.user_id, reason, { postId, commentId });
   return json({ ok: true });
 }

@@ -63,7 +63,7 @@ test('sem sessão, nenhum caminho protegido recebe código de ação', async () 
 test('a rota de emissão responde 401 VAULT_LOCKED quando falta sessão', async () => {
   const route = await read('src/app/api/action-codes/route.ts');
   assert.match(route, /issueActionCode\(parsed\.data\.method, parsed\.data\.path, readSessionToken\(request\)\)/);
-  assert.match(route, /VAULT_LOCKED[\s\S]{0,160}status: 401/);
+  assert.match(route, /fail\('VAULT_LOCKED', '[^']+', 401\)/, 'responde 401 VAULT_LOCKED no formato único de erro');
 });
 
 test('código emitido com sessão deixa de valer quando o cofre bloqueia', async () => {

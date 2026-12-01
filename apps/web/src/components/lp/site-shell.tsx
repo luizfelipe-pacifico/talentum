@@ -8,7 +8,8 @@
 
    scripts/gerar-icones-lp.mjs só lê components/lp. Ícones usados apenas pelas
    páginas de app/ ficam listados aqui para entrarem no mapa: bi-box-arrow-right
-   bi-eye-slash bi-arrow-left bi-pencil bi-shield-lock bi-check2 bi-arrow-right. */
+   bi-eye-slash bi-arrow-left bi-pencil bi-shield-lock bi-check2 bi-arrow-right
+   bi-shield-exclamation. */
 
 import { cookies } from 'next/headers';
 import type { ReactNode } from 'react';
@@ -70,6 +71,9 @@ export async function SiteShell({ area, children }: { area: Area; children: Reac
             </li>
             <li>
               <a href="/privacidade">Privacidade e LGPD</a>
+            </li>
+            <li>
+              <a href="/comunidade/regras">Regras da comunidade</a>
             </li>
             <li>
               <a href="https://github.com/luizfelipe-pacifico/talentum" target="_blank" rel="noreferrer noopener">

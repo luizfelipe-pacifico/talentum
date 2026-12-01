@@ -22,6 +22,8 @@ export type DashboardMetrics = {
   accountsWithUnknownBalance: number;
   /** Contas ativas em outra moeda, fora do saldo consolidado (L-4). */
   accountsInOtherCurrency: number;
+  /** Contas em outra moeda com lançamentos no mês, fora dos gastos e da média diária (L-4). */
+  spendingAccountsInOtherCurrency: number;
   pendingCount: number;
   importCount: number;
   /** Alertas locais de vencimento e de dados desatualizados (src/server/alerts.ts). */

@@ -4,6 +4,8 @@
    (docs/PRODUCT.md, R-25). O símbolo de moeda é devolvido separado do valor
    para que receba peso menor na interface (R-24). */
 
+import { AMOUNT_MASK, amountsHidden } from './hide-amounts.ts';
+
 const groupFormatter = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0, useGrouping: true });
 
 export type Money = { symbol: string; value: string; negative: boolean };
@@ -11,6 +13,9 @@ export type Money = { symbol: string; value: string; negative: boolean };
 export function formatCents(cents: string): Money {
   const amount = BigInt(cents);
   const negative = amount < 0n;
+  // "Ocultar valores": a máscara tem tamanho fixo e não mostra o sinal no
+  // texto; o sentido (entrada ou saída) continua no rótulo e na cor.
+  if (amountsHidden()) return { symbol: 'R$', value: AMOUNT_MASK, negative };
   const magnitude = negative ? -amount : amount;
   const units = groupFormatter.format(magnitude / 100n);
   const fraction = (magnitude % 100n).toString().padStart(2, '0');

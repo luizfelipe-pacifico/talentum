@@ -1,5 +1,7 @@
 'use client';
 
+import { applyAmountsHidden, AMOUNTS_KEY, readAmountsHidden } from '@/lib/hide-amounts';
+import { applyTvMode, readTvMode, TV_MODE_KEY, type TvMode } from '@/lib/tv-mode';
 import {
   createContext,
   useCallback,
@@ -9,8 +11,10 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { setWindowTheme } from '@/lib/window-surface';
 
 export type ThemeMode = 'Claro' | 'Escuro' | 'Sistema';
+export type { TvMode };
 export type OverlayName = 'notif' | 'express' | 'import' | 'onboarding' | 'conta';
 
 const THEME_KEY = 'talentum:tema';
@@ -18,6 +22,15 @@ const THEME_KEY = 'talentum:tema';
 type AppState = {
   theme: ThemeMode;
   setTheme: (mode: ThemeMode) => void;
+
+  /** "Ocultar valores": troca todo valor em reais por pontos, como nos apps de banco. */
+  amountsHidden: boolean;
+  toggleAmountsHidden: () => void;
+
+  /** Modo TV: letras para ler a 3 m, margem de segurança e navegação pelas setas. */
+  tvMode: TvMode;
+  setTvMode: (mode: TvMode) => void;
+  tv: boolean;
 
   survival: boolean;
   toggleSurvival: () => void;
@@ -55,6 +68,9 @@ function readStoredTheme(): ThemeMode {
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<ThemeMode>('Claro');
+  const [amountsHidden, setAmountsHidden] = useState(false);
+  const [tvMode, setTvModeState] = useState<TvMode>('Automático');
+  const [tv, setTv] = useState(false);
   const [survival, setSurvival] = useState(false);
   const [offline, setOffline] = useState(false);
   const [contaIndex, setContaIndex] = useState(0);
@@ -64,7 +80,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setThemeState(readStoredTheme());
+    setAmountsHidden(readAmountsHidden());
+    setTvModeState(readTvMode());
   }, []);
+
+  // Modo TV: liga a classe e recalcula a escala a cada mudança de tamanho.
+  useEffect(() => applyTvMode(tvMode, setTv), [tvMode]);
 
   // Aplica o tema e acompanha a preferência do sistema quando o modo é "Sistema".
   useEffect(() => {
@@ -72,8 +93,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     const apply = () => {
       const dark = theme === 'Escuro' || (theme === 'Sistema' && media.matches);
       document.documentElement.classList.toggle('dark', dark);
-      // Os botões nativos do Windows acompanham o tema da barra superior.
-      window.talentumWindow?.setTheme?.(dark ? 'dark' : 'light');
+      // Os botões nativos do Windows acompanham o tema.
+      setWindowTheme(dark ? 'dark' : 'light');
     };
     apply();
     media.addEventListener('change', apply);
@@ -86,6 +107,29 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       window.localStorage.setItem(THEME_KEY, mode);
     } catch {
       // Preferência não persiste neste contexto; a sessão atual continua correta.
+    }
+  }, []);
+
+  const toggleAmountsHidden = useCallback(() => {
+    setAmountsHidden((current) => {
+      const next = !current;
+      // A marca no <html> vem antes do novo render: formatCents a lê ao desenhar.
+      applyAmountsHidden(next);
+      try {
+        window.localStorage.setItem(AMOUNTS_KEY, next ? '1' : '0');
+      } catch {
+        // Sem armazenamento, a escolha vale só para esta sessão.
+      }
+      return next;
+    });
+  }, []);
+
+  const setTvMode = useCallback((mode: TvMode) => {
+    setTvModeState(mode);
+    try {
+      window.localStorage.setItem(TV_MODE_KEY, mode);
+    } catch {
+      // Sem armazenamento, a escolha vale só para esta sessão.
     }
   }, []);
 
@@ -110,6 +154,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     () => ({
       theme,
       setTheme,
+      amountsHidden,
+      toggleAmountsHidden,
+      tvMode,
+      setTvMode,
+      tv,
       survival,
       toggleSurvival: () => setSurvival((current) => !current),
       offline,
@@ -125,7 +174,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setImportStep,
       openImport,
     }),
-    [theme, setTheme, survival, offline, contaIndex, collapsed, overlay, open, close, importStep, openImport],
+    [theme, setTheme, amountsHidden, toggleAmountsHidden, tvMode, setTvMode, tv, survival, offline, contaIndex, collapsed, overlay, open, close, importStep, openImport],
   );
 
   return <Context.Provider value={value}>{children}</Context.Provider>;

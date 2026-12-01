@@ -124,6 +124,11 @@ test('importação ponta a ponta', options, async (t) => {
     assert.equal(result.payload.duplicateCount, 0);
     assert.equal(result.payload.balanceRecorded, true);
     batchId = result.payload.importBatchId;
+
+    // O saldo lido do extrato fica marcado como do banco (docs/PRODUCT.md, L-3).
+    const history = await call('GET', `/api/accounts/${accountId}/balance-snapshots`);
+    assert.equal(history.status, 200);
+    assert.ok(history.payload.snapshots.some((snapshot) => snapshot.source === 'BANK_REPORTED'));
   });
 
   await t.test('o mesmo arquivo não é importado duas vezes', async () => {

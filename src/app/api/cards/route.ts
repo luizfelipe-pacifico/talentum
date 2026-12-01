@@ -1,11 +1,16 @@
 import { db } from '@/server/db';
-import { fail, guardWithProfile, isDenied, ok, readJson } from '@/server/http';
-import { cardCreateSchema, isUniqueViolation, listCards } from '@/server/card-store';
+import { fail, guardWithProfile, isDenied, ok, prismaFailure, readJson } from '@/server/http';
+import { prismaErrorKind } from '@/server/prisma-errors';
+import { cardCreateSchema, listCards } from '@/server/card-store';
 
 /* Cartões de crédito do perfil local (Stage 8, docs/PRODUCT.md).
 
    Nenhum número de cartão, CVV, senha ou credencial é aceito: um apelido e, se
-   a pessoa quiser, os quatro últimos dígitos para distinguir cartões. */
+   a pessoa quiser, os quatro últimos dígitos para distinguir cartões.
+
+   O cadastro é idempotente: o formulário manda uma `idempotencyKey` por envio,
+   gravada com unicidade por perfil. O mesmo envio repetido (clique duplo,
+   reenvio depois de falha de rede) devolve o cartão já criado em vez de 409. */
 
 export async function GET(request: Request) {
   const guarded = await guardWithProfile(request);
@@ -23,6 +28,11 @@ export async function POST(request: Request) {
 
   const { profileId } = guarded;
   const input = parsed.data;
+
+  const replay = () =>
+    db.creditCard.findFirst({ where: { profileId, idempotencyKey: input.idempotencyKey }, select: { id: true, name: true } });
+  const previous = await replay();
+  if (previous) return ok({ card: previous, replayed: true });
 
   let institutionId: string | null = null;
   if (input.institutionId) {
@@ -67,16 +77,21 @@ export async function POST(request: Request) {
           annualFeeCents: input.annualFeeCents ?? null,
           feeWaiverSpendCents: input.feeWaiverSpendCents ?? null,
           feeWaiverPeriod: input.feeWaiverPeriod ?? null,
+          idempotencyKey: input.idempotencyKey,
         },
         select: { id: true, name: true },
       });
     });
-    return ok({ card }, 201);
+    return ok({ card, replayed: false }, 201);
   } catch (error) {
-    // Apelido único por perfil: um clique repetido não cria um segundo cartão.
-    if (isUniqueViolation(error)) {
-      return fail('CARD_ALREADY_EXISTS', 'Já existe um cartão com esse apelido.', 409);
+    // Dois envios simultâneos com a mesma chave: o segundo devolve o primeiro.
+    if (prismaErrorKind(error) === 'conflict') {
+      const winner = await replay();
+      if (winner) return ok({ card: winner, replayed: true });
     }
-    return fail('CARD_FAILED', 'O cartão não pôde ser cadastrado.', 500);
+    // Apelido único por perfil, com outra chave: é outro cadastro com o mesmo nome.
+    return prismaFailure(error, {
+      conflict: { code: 'CARD_ALREADY_EXISTS', message: 'Já existe um cartão com esse apelido. Escolha outro apelido.' },
+    });
   }
 }

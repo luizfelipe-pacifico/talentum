@@ -23,7 +23,7 @@ function rule(block, selector) {
 const px = (value) => Number.parseFloat(value);
 
 test('janela baixa ganha um menu compacto que cabe em 540 px', () => {
-  const start = css.indexOf('@media (min-width: 601px) and (max-height: 640px) {');
+  const start = css.indexOf('@media (min-width: 600px) and (max-height: 640px) {');
   assert.notEqual(start, -1, 'bloco de densidade compacta');
   const block = css.slice(start, css.indexOf('} }', start) + 3);
 

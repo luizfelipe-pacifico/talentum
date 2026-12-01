@@ -1,23 +1,17 @@
 import { NextResponse } from 'next/server';
 import { consumeActionCode } from '@/server/action-codes';
 import { readSessionToken } from '@/server/vault/session';
+import { fail } from '@/server/http';
 import { db } from '@/server/db';
 import { getLocalProfileId } from '@/server/profile';
-import {
-  categoryBreakdown,
-  monthToDate,
-  type CategoryKind,
-  type TransactionInput,
-} from '@/server/dashboard-metrics';
+import { categoryBreakdown, monthToDate } from '@/server/dashboard-metrics';
+import { loadSpendingTransactions } from '@/server/dashboard-queries';
 
 const path = '/api/dashboard/categories';
 
 export async function GET(request: Request) {
   if (!consumeActionCode(request.headers.get('X-Action-Code'), 'GET', path, readSessionToken(request))) {
-    return NextResponse.json(
-      { error: { code: 'INVALID_ACTION_CODE', message: 'A ação não pôde ser validada.' } },
-      { status: 403, headers: { 'Cache-Control': 'no-store' } },
-    );
+    return fail('INVALID_ACTION_CODE', 'A ação não pôde ser validada.', 403);
   }
 
   const profileId = await getLocalProfileId();
@@ -26,32 +20,14 @@ export async function GET(request: Request) {
 
   const period = monthToDate(new Date());
 
-  const [rows, categories] = await Promise.all([
-    db.transaction.findMany({
-      where: { profileId, occurredOn: { gte: period.start, lte: period.end } },
-      select: {
-        accountId: true,
-        occurredOn: true,
-        amountCents: true,
-        status: true,
-        categoryId: true,
-        category: { select: { kind: true } },
-      },
-    }),
+  const [spending, categories] = await Promise.all([
+    // Só a moeda de referência, como o saldo e os gastos do mês (L-4).
+    loadSpendingTransactions(profileId, period),
     db.category.findMany({ where: { profileId }, select: { id: true, name: true } }),
   ]);
 
-  const transactions: TransactionInput[] = rows.map((row) => ({
-    accountId: row.accountId,
-    occurredOn: row.occurredOn,
-    amountCents: row.amountCents,
-    status: row.status,
-    categoryId: row.categoryId,
-    categoryKind: (row.category?.kind as CategoryKind | undefined) ?? null,
-  }));
-
   const { slices, totalCents } = categoryBreakdown(
-    transactions,
+    spending.transactions,
     new Map(categories.map((category) => [category.id, category.name])),
   );
 
@@ -63,6 +39,7 @@ export async function GET(request: Request) {
       // A soma das fatias é sempre igual ao total: "Sem categoria" é uma fatia,
       // não um descarte (docs/PRODUCT.md, G-2).
       slices: slices.map((slice) => ({ name: slice.name, cents: slice.cents.toString() })),
+      accountsInOtherCurrency: spending.accountsInOtherCurrency,
     },
     { headers },
   );

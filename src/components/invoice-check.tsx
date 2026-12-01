@@ -30,7 +30,7 @@ export function InvoiceCheckPage() {
       <section className="card card-lg empty">
         <StateArt name="sem-faturas" />
         <h2 className="h-display">Configure o perfil antes de conferir faturas</h2>
-        <p className="muted">As faturas pertencem ao perfil local, criado no onboarding.</p>
+        <p className="muted">As faturas pertencem ao perfil deste computador, criado no primeiro acesso.</p>
         <Link className="btn btn-primary" href="/onboarding">
           Configurar perfil
         </Link>

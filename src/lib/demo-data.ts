@@ -22,6 +22,13 @@ export const NAV: NavEntry[] = [
   { href: '/historico', icon: 'bi-clock-history', label: 'Histórico' },
 ];
 
+/* Barra inferior do celular: as três áreas de uso diário, na ordem da
+   navegação lateral, mais "Mais", que abre o menu completo. Material limita a
+   barra a cinco destinos e o HIG pede poucos; com sete áreas e 320 px de
+   largura, quatro posições mantêm cada rótulo inteiro (docs/DESIGN-SYSTEM.md,
+   "Mobile navigation"). */
+export const TAB_BAR: NavEntry[] = NAV.filter((item) => ['/dashboard', '/extratos', '/conciliacao'].includes(item.href));
+
 /** Cartões de acesso às áreas, exibidos no Início. */
 export const HOME_AREAS: { href: string; icon: string; label: string; text: string }[] = [
   { href: '/dashboard', icon: 'bi-speedometer2', label: 'Dashboard', text: 'Saldo, gastos do mês e o que já está comprometido.' },

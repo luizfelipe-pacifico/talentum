@@ -50,7 +50,7 @@ export function open(wrapped: Wrapped, key: Buffer, aad: string): Buffer | null 
 }
 
 /** Subchave por finalidade, para que a DEK nunca seja usada direto em dois papéis. */
-export function subkey(dek: Buffer, purpose: 'database' | 'totp-secret' | 'mfa-backup'): Buffer {
+export function subkey(dek: Buffer, purpose: 'database' | 'totp-secret' | 'mfa-backup' | 'device-key'): Buffer {
   return Buffer.from(hkdfSync('sha256', dek, 'talentum-vault-v1', purpose, 32));
 }
 

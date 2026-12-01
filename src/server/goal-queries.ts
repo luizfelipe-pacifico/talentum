@@ -12,7 +12,7 @@ export async function loadMeasuredSurplus(profileId: string, today: Date) {
   const current = monthKeyOf(today);
   const start = monthBounds(shiftMonth(current, -12)).start;
   const end = monthBounds(shiftMonth(current, -1)).end;
-  const [transactions, coverage] = await Promise.all([loadTransactions(profileId, start, end), loadCoverage(profileId)]);
+  const [{ transactions }, coverage] = await Promise.all([loadTransactions(profileId, start, end), loadCoverage(profileId)]);
   return measuredMonthlySurplus(transactions, coverage, today);
 }
 

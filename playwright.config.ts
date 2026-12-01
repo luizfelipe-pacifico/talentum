@@ -32,6 +32,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
+  // O executor do GitHub tem 4 núcleos; o padrão do Playwright no CI usaria só 2.
+  workers: process.env.CI ? 4 : undefined,
   reporter: [['list'], ['html', { open: 'never' }]],
   timeout: 60_000,
   globalSetup: './tests/e2e/global-setup.ts',
@@ -43,10 +45,10 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [
-    { name: 'smoke', testMatch: /(smoke|vault)\.spec\.ts/, use: { viewport: { width: 1536, height: 864 } } },
+    { name: 'smoke', testMatch: /(smoke|vault|cards)\.spec\.ts/, use: { viewport: { width: 1536, height: 864 } } },
     ...VIEWPORT_CLASSES.map((viewport) => ({
       name: viewport.name,
-      testMatch: 'viewports.spec.ts',
+      testMatch: /(viewports|updates)\.spec\.ts/,
       use: {
         viewport: { width: viewport.width, height: viewport.height },
         hasTouch: viewport.touch,
@@ -58,6 +60,7 @@ export default defineConfig({
     command: 'node scripts/e2e-server.mjs',
     url: `http://127.0.0.1:${PORT}/api/health/live`,
     reuseExistingServer: !process.env.CI,
-    timeout: 180_000,
+    // No CI o servidor faz `next build` antes de subir (scripts/e2e-server.mjs).
+    timeout: 600_000,
   },
 });

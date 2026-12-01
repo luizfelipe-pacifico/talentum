@@ -19,10 +19,8 @@ export function jsonNoStore(body: unknown, status = 200): NextResponse {
   return noStore(NextResponse.json(body as Record<string, unknown>, { status }));
 }
 
-/** Erro do BFF no formato `{error:{code}}`, sempre sem cache e sem detalhe interno. */
-export function bffError(code: string, status: number): NextResponse {
-  return jsonNoStore({ error: { code } }, status);
-}
+/** Erro do BFF no formato único `{error:{code,message,requestId}}` (src/server/errors.ts). */
+export { bffError } from './errors';
 
 /** Redirecionamento sem cache. 303 transforma o POST de formulário em GET. */
 export function redirectNoStore(url: URL | string, status = 303): NextResponse {

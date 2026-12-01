@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getJson } from '@/lib/api-client';
 
-/* Lançamentos persistidos.
+/* Lançamentos salvos.
 
    Como no painel, o estado é discriminado: não existe lista padrão para
    exibir. Uma tabela vazia durante o carregamento ou após falha afirmaria que a
@@ -29,7 +29,20 @@ export type TransactionsState =
   | { status: 'error'; retry: () => void }
   | { status: 'ready'; payload: TransactionsPayload };
 
-export function useTransactions(accountId?: string): TransactionsState {
+/** Filtros aceitos por `GET /api/transactions`; o backend valida cada um. */
+export type TransactionFilters = { accountId?: string; from?: string; to?: string; search?: string };
+
+export function transactionsQuery(filters: TransactionFilters, limit: number): string {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (filters.accountId) query.set('accountId', filters.accountId);
+  if (filters.from) query.set('from', filters.from);
+  if (filters.to) query.set('to', filters.to);
+  if (filters.search) query.set('search', filters.search);
+  return `/api/transactions?${query.toString()}`;
+}
+
+export function useTransactions(filters: TransactionFilters = {}): TransactionsState {
+  const { accountId, from, to, search } = filters;
   const [state, setState] = useState<TransactionsState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
 
@@ -43,10 +56,7 @@ export function useTransactions(accountId?: string): TransactionsState {
     const controller = new AbortController();
     let active = true;
 
-    const query = new URLSearchParams({ limit: '100' });
-    if (accountId) query.set('accountId', accountId);
-
-    getJson<TransactionsPayload>(`/api/transactions?${query.toString()}`, controller.signal)
+    getJson<TransactionsPayload>(transactionsQuery({ accountId, from, to, search }, 100), controller.signal)
       .then((payload) => {
         if (active) setState({ status: 'ready', payload });
       })
@@ -58,7 +68,7 @@ export function useTransactions(accountId?: string): TransactionsState {
       active = false;
       controller.abort();
     };
-  }, [accountId, attempt, retry]);
+  }, [accountId, from, to, search, attempt, retry]);
 
   return state;
 }

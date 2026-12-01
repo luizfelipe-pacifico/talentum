@@ -8,10 +8,13 @@
    Toda consulta é escopada por `profileId` (docs/DATABASE.md, §4). */
 
 import { db } from '@/server/db';
+import { loadInstalmentProjections } from '@/server/card-store';
+import { projectedInstalmentsDue } from '@/server/cards';
 import {
   cardStatementObligations,
   consolidatedBalance,
   splitByReferenceCurrency,
+  splitTransactionsByReferenceCurrency,
   withoutBillsCoveredByStatements,
   type ConsolidatedBalance,
   type CategoryKind,
@@ -46,6 +49,28 @@ export function toTransactionInput(row: TransactionRow): TransactionInput {
     categoryId: row.categoryId,
     categoryKind: (row.category?.kind as CategoryKind | undefined) ?? null,
   };
+}
+
+/**
+ * Lançamentos de um intervalo que entram nos agregados de gasto.
+ *
+ * Gastos do mês, média diária, gastos por categoria e entradas e saídas por mês
+ * (I-2, I-3, G-2, G-3) leem esta mesma função, para que nenhum deles volte a
+ * somar centavos de moedas diferentes. Devolve também quantas contas em outra
+ * moeda tinham lançamentos no intervalo e ficaram de fora (L-4).
+ */
+export async function loadSpendingTransactions(
+  profileId: string,
+  range: { start: Date; end: Date },
+): Promise<{ transactions: TransactionInput[]; accountsInOtherCurrency: number }> {
+  const rows = await db.transaction.findMany({
+    where: { profileId, occurredOn: { gte: range.start, lte: range.end } },
+    select: { ...transactionSelect, account: { select: { currency: true } } },
+  });
+  const { included, accountsInOtherCurrency } = splitTransactionsByReferenceCurrency(
+    rows.map((row) => ({ ...row, currency: row.account.currency })),
+  );
+  return { transactions: included.map(toTransactionInput), accountsInOtherCurrency };
 }
 
 /**
@@ -149,13 +174,17 @@ export async function loadOpenCardStatements(profileId: string, until: Date) {
  * fatura não cancelada vencendo no mesmo mês (`withoutBillsCoveredByStatements`,
  * docs/PRODUCT.md, V). As faturas que cobrem podem estar pagas e vencer depois
  * do limite, por isso a consulta delas é separada da de faturas em aberto.
+ * Parcelas futuras projetadas de compras parceladas entram como estimativa, por
+ * cartão e mês, só onde o mês não tem fatura cadastrada nem compromisso ligado
+ * ao cartão (`projectedInstalmentsDue`, docs/PRODUCT.md, Stage 8).
  * O veredito, o detalhe do Saldo Livre de Risco e o modo sobrevivência leem
  * esta mesma função, para o número ser o mesmo nas três telas.
  */
 export async function loadCommittedObligations(profileId: string, until: Date) {
-  const [scheduled, statements] = await Promise.all([
+  const [scheduled, statements, projected] = await Promise.all([
     loadOpenObligations(profileId, until),
     loadOpenCardStatements(profileId, until),
+    loadInstalmentProjections(profileId, new Date()),
   ]);
   const linked = scheduled.filter((obligation) => obligation.creditCardId);
   const earliest = linked.reduce<Date | null>((first, obligation) => (!first || obligation.dueDate < first ? obligation.dueDate : first), null);
@@ -178,7 +207,28 @@ export async function loadCommittedObligations(profileId: string, until: Date) {
       ...obligation,
     })),
   );
-  return [...withoutBillsCoveredByStatements(scheduled, coverage), ...cardObligations].sort((left, right) => left.dueDate.getTime() - right.dueDate.getTime());
+  const instalmentMonths = projectedInstalmentsDue(projected, scheduled, until);
+  const cardNames = instalmentMonths.length
+    ? new Map(
+        (
+          await db.creditCard.findMany({
+            where: { profileId, id: { in: [...new Set(instalmentMonths.map((month) => month.creditCardId))] } },
+            select: { id: true, name: true },
+          })
+        ).map((card) => [card.id, card.name]),
+      )
+    : new Map<string, string>();
+  const instalmentObligations = instalmentMonths.map((month) => ({
+    id: `parcelas:${month.creditCardId}:${month.dueDate.toISOString()}`,
+    description: `Parcelas previstas ${cardNames.get(month.creditCardId) ?? 'do cartão'}`,
+    amountCents: month.amountCents,
+    dueDate: month.dueDate,
+    status: 'open',
+    isEstimated: true,
+  }));
+  return [...withoutBillsCoveredByStatements(scheduled, coverage), ...cardObligations, ...instalmentObligations].sort(
+    (left, right) => left.dueDate.getTime() - right.dueDate.getTime(),
+  );
 }
 
 /**

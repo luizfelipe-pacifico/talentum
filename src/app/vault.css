@@ -416,7 +416,7 @@ html.dark .vault-logo-dark {
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   .vault-screen {
     place-items: start center;
     padding: 24px 16px;

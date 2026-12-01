@@ -41,7 +41,9 @@ test('backend empacotado usa porta aleatória, banco no userData e segredo efêm
   assert.doesNotMatch(main, /migrate', 'deploy'/);
   // Restauração agendada e ponto pre_migration também saíram do script de inicialização: rodam no desbloqueio, com a chave.
   assert.doesNotMatch(main, /migration-preflight/);
-  assert.match(main, /TALENTUM_MIGRATIONS_DIR = path\.join\(appRoot, 'prisma', 'migrations'\)/);
+  // As migrations vão como recurso fora do app.asar; o backend as lê pelo ambiente mínimo (electron/backend.cjs).
+  assert.match(main, /migrationsDir: path\.join\(process\.resourcesPath, 'migrations'\)/);
+  assert.match(await read('electron/backend.cjs'), /TALENTUM_MIGRATIONS_DIR: migrationsDir/);
   assert.match(route, /timingSafeEqual/);
   assert.match(client, /X-Talentum-Bootstrap/);
 });
@@ -54,7 +56,7 @@ test('canais da conta Talentum e do bloqueio exigem a janela do próprio app', a
   // Suspensão e bloqueio de tela pedem o bloqueio do cofre (macOS, Windows, Linux).
   assert.match(main, /\['suspend', 'lock-screen'\]\) powerMonitor\.on\(signal, requestVaultLock\)/);
   // macOS: fechar a última janela encerra o backend (a chave sai da memória) e `activate` o sobe de novo.
-  assert.match(main, /window-all-closed[\s\S]{0,120}localServer\?\.kill\(\)/);
+  assert.match(main, /window-all-closed[\s\S]{0,120}stopPackagedBackend\(\)/);
   assert.match(main, /app\.on\('activate'[\s\S]{0,200}startPackagedBackend\(\)/);
   const preload = await read('electron/preload.cjs');
   assert.doesNotMatch(preload, /refresh|accessToken|safeStorage/i, 'nenhum token passa pelo preload');

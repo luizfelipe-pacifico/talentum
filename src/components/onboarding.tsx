@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { callApi, getJson, postJson, ApiError } from '@/lib/api-client';
+import { OnboardingCards } from '@/components/onboarding-cards';
 
 type Step = 'profile' | 'accounts' | 'position' | 'review';
 type Payload = {
@@ -75,7 +76,7 @@ export function Onboarding({ step }: { step: Step }) {
 
     {step === 'profile' && <>
       <h2 className="h-display-lg">Seus dados financeiros ficam aqui</h2>
-      <p className="muted">Extratos, saldos e respostas são processados no backend local e permanecem neste dispositivo.</p>
+      <p className="muted">Extratos, saldos e respostas são processados e guardados só neste computador.</p>
       <label className="field">Como prefere ser chamado?<input value={displayName} maxLength={80} onChange={(event) => setDisplayName(event.target.value)} placeholder="Opcional"/></label>
       <label className="field">Moeda<select value={currency} onChange={(event) => setCurrency(event.target.value)}><option value="BRL">Real brasileiro (BRL)</option></select></label>
       <label className="field">Fuso horário<input value={timezone} onChange={(event) => setTimezone(event.target.value)} /></label>
@@ -92,7 +93,9 @@ export function Onboarding({ step }: { step: Step }) {
     {step === 'position' && <>
       <h2 className="h-display-lg">Posição atual</h2>
       <p className="muted">Um extrato pode preencher parte da fotografia sem digitação. Nenhum arquivo é enviado à nuvem.</p>
-      <div className="row-tight"><Link className="btn btn-primary" href="/extratos/importar">Importar extrato</Link><button type="button" className="btn btn-neutral" disabled={saving} onClick={() => save('review')}>Revisar agora</button></div>
+      <div className="row-tight"><Link className="btn btn-primary" href="/extratos/importar">Importar extrato</Link></div>
+      <OnboardingCards />
+      <div className="row-tight"><button type="button" className="btn btn-neutral" disabled={saving} onClick={() => save('review')}>Revisar agora</button></div>
     </>}
 
     {step === 'review' && <>

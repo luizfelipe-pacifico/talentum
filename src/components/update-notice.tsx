@@ -16,15 +16,17 @@ import { trapFocus } from '@/lib/focus-trap';
    - abre no máximo uma vez por sessão para a mesma versão;
    - nunca durante uma importação nem por cima de outro diálogo: espera;
    - `Adiar` grava o adiamento de 24 horas no backend;
-   - `Baixar agora` pede ao processo principal do Electron que baixe, confira o
-     SHA-256 e a assinatura e só então execute o instalador. No navegador, ou
-     quando a verificação recusa, leva à página da versão no GitHub. */
+   - `Baixar agora` pede ao processo principal do Electron que confira o
+     manifesto assinado, baixe, confira o SHA-256 e só então execute o
+     instalador. No navegador, ou quando a verificação recusa, leva à página da
+     versão no GitHub.
+   - no canal beta (Configurações > Atualizações) o título diz que é beta. */
 
-type Release = { version: string; notes: string; releaseUrl: string };
+type Release = { version: string; channel: 'stable' | 'beta'; notes: string; releaseUrl: string };
 type Check =
   | { status: 'update-available'; currentVersion: string; release: Release; notify: boolean }
   | { status: 'up-to-date' | 'unavailable'; currentVersion: string; notify: false };
-type Install = 'idle' | 'working' | 'installing' | 'unsigned' | 'rejected' | 'failed' | 'external';
+type Install = 'idle' | 'working' | 'installing' | 'unsigned' | 'rejected' | 'stepping' | 'failed' | 'external';
 
 const RECHECK_MS = 6 * 60 * 60 * 1000;
 const seenKey = (version: string) => `talentum:aviso-versao:${version}`;
@@ -51,6 +53,7 @@ export function UpdateNotice() {
   const [pending, setPending] = useState<(Check & { status: 'update-available' }) | null>(null);
   const [open, setOpen] = useState(false);
   const [install, setInstall] = useState<Install>('idle');
+  const [minimumVersion, setMinimumVersion] = useState<string | null>(null);
   const trapRef = useRef<HTMLDivElement>(null);
 
   const check = useCallback(() => {
@@ -84,6 +87,7 @@ export function UpdateNotice() {
     setOpen(false);
     setPending(null);
     setInstall('idle');
+    setMinimumVersion(null);
   }, []);
 
   useEffect(() => {
@@ -119,7 +123,10 @@ export function UpdateNotice() {
       if (result.status === 'installing') setInstall('installing');
       else if (result.status === 'unsupported-platform') setInstall('external');
       else if (result.status === 'refused' && result.reason === 'SIGNING_KEY_MISSING') setInstall('unsigned');
-      else if (result.status === 'refused') setInstall('rejected');
+      else if (result.status === 'refused' && result.reason === 'MINIMUM_VERSION' && result.minimumVersion) {
+        setMinimumVersion(result.minimumVersion);
+        setInstall('stepping');
+      } else if (result.status === 'refused') setInstall('rejected');
       else setInstall('failed');
     } catch {
       setInstall('failed');
@@ -130,22 +137,25 @@ export function UpdateNotice() {
     working: 'Baixando e conferindo o instalador. Não feche o Talentum.',
     installing: `Instalador da versão ${release.version} conferido. O Talentum vai fechar; conclua a instalação na janela que abrir.`,
     unsigned: 'Esta versão ainda não pode ser instalada por aqui: o Talentum só executa instaladores com assinatura conferida, e a chave de assinatura das versões ainda não existe. Baixe pela página da versão e confira o SHA-256 antes de executar.',
-    rejected: 'O instalador baixado não passou na verificação de integridade e foi apagado. Nada foi instalado. Tente de novo mais tarde ou baixe pela página da versão.',
+    rejected: 'O instalador não passou na verificação de assinatura e integridade e foi apagado. Nada foi instalado. Tente de novo mais tarde ou baixe pela página da versão.',
+    stepping: `A versão ${release.version} só pode ser instalada a partir da ${minimumVersion ?? ''}. Nada foi instalado. Baixe e instale antes a ${minimumVersion ?? ''}, que está na lista de versões do GitHub; depois o Talentum oferece a ${release.version} de novo.`,
     failed: 'Não foi possível baixar o instalador. Nada foi instalado. Confira a conexão e tente de novo.',
     external: 'A instalação por aqui existe no Windows e no macOS. Baixe o arquivo da sua plataforma na página da versão.',
   };
-  const linkOut = install === 'unsigned' || install === 'rejected' || install === 'external' || install === 'failed';
+  const linkOut = install === 'unsigned' || install === 'rejected' || install === 'stepping' || install === 'external' || install === 'failed';
+  const beta = release.channel === 'beta';
 
   return (
     <div className="overlay">
       <button type="button" className="overlay-scrim" aria-label="Fechar aviso de nova versão" onClick={() => install !== 'working' && close()} />
       <div ref={trapRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="nova-versao-titulo" className="dialog dialog-md">
         <StateArt name="nova-versao" size="sm" />
-        <h2 className="dialog-title" id="nova-versao-titulo">Nova versão disponível</h2>
+        <h2 className="dialog-title" id="nova-versao-titulo">{beta ? 'Nova versão beta disponível' : 'Nova versão disponível'}</h2>
         <p className="update-versions">
           <span>Versão instalada <strong>{currentVersion}</strong></span>
-          <span>Nova versão <strong>{release.version}</strong></span>
+          <span>{beta ? 'Nova versão beta' : 'Nova versão'} <strong>{release.version}</strong></span>
         </p>
+        {beta && <p className="small muted">Versões beta trazem novidades antes e podem ter erros. Gere um backup em Dados e backup antes de instalar.</p>}
         {release.notes && <p className="update-notes">{release.notes}</p>}
         {install !== 'idle' && (
           <p className={`callout small ${install === 'installing' ? 'callout-ok' : install === 'working' ? 'callout-info' : 'callout-warn'}`} role="status">

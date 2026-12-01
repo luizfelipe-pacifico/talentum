@@ -25,6 +25,7 @@ export const LIMITS = {
   body: { min: 10, max: 4000 },
   comment: { min: 1, max: 2000 },
   reason: { min: 5, max: 500 },
+  appeal: { min: 10, max: 1000 },
   publicName: { min: 2, max: 40 },
 } as const;
 
@@ -40,6 +41,17 @@ export const NOTICES = {
   'comentario-excluido': { tone: 'ok', text: 'Comentário excluído.' },
   denunciada: { tone: 'ok', text: 'Denúncia recebida. A moderação vai analisar o conteúdo.' },
   moderada: { tone: 'ok', text: 'Decisão de moderação registrada.' },
+  'revisao-pedida': {
+    tone: 'ok',
+    text: 'Pedido de revisão enviado. A moderação vai analisar a decisão de novo, e o resultado aparece nesta página.',
+  },
+  'revisao-decidida': { tone: 'ok', text: 'Resultado da revisão registrado. A pessoa vê a sua resposta em Decisões sobre o seu conteúdo.' },
+  'revisao-existente': { tone: 'warn', text: 'Já existe um pedido de revisão para esta decisão. Cada decisão aceita um pedido.' },
+  'revisao-ja-decidida': { tone: 'warn', text: 'Este pedido de revisão já foi decidido. A página mostra o resultado registrado.' },
+  'prazo-encerrado': { tone: 'warn', text: 'O prazo de 30 dias para pedir revisão desta decisão terminou.' },
+  'decisao-superada': { tone: 'warn', text: 'Esta decisão não vale mais: o conteúdo foi restaurado ou excluído depois dela.' },
+  'revisao-texto': { tone: 'warn', text: 'Explique o pedido de revisão em 10 a 1.000 caracteres.' },
+  regra: { tone: 'warn', text: 'Para ocultar, escolha a regra que o conteúdo descumpre.' },
   nome: { tone: 'ok', text: 'Nome público atualizado.' },
   'sessao-encerrada': { tone: 'ok', text: 'Sessão encerrada. Aquele navegador vai precisar entrar de novo.' },
   desafio: {
@@ -96,6 +108,18 @@ export function noticeForWorkerError(code: string | null, status: number): Notic
       return 'texto';
     case 'INVALID_REASON':
       return 'motivo';
+    case 'INVALID_STATEMENT':
+      return 'revisao-texto';
+    case 'INVALID_RULE':
+      return 'regra';
+    case 'APPEAL_EXISTS':
+      return 'revisao-existente';
+    case 'APPEAL_ALREADY_DECIDED':
+      return 'revisao-ja-decidida';
+    case 'APPEAL_WINDOW_CLOSED':
+      return 'prazo-encerrado';
+    case 'DECISION_SUPERSEDED':
+      return 'decisao-superada';
     case 'INVALID_PUBLIC_NAME':
       return 'nome-invalido';
     case 'CONFIRMATION_REQUIRED':
@@ -109,6 +133,8 @@ export function noticeForWorkerError(code: string | null, status: number): Notic
     case 'POST_NOT_FOUND':
     case 'COMMENT_NOT_FOUND':
     case 'REPORT_NOT_FOUND':
+    case 'DECISION_NOT_FOUND':
+    case 'APPEAL_NOT_FOUND':
     case 'SESSION_NOT_FOUND':
     case 'PROFILE_NOT_FOUND':
       return 'nao-encontrado';
@@ -155,6 +181,35 @@ export type ModerationAction = (typeof MODERATION_ACTIONS)[number];
 
 export function isModerationAction(value: unknown): value is ModerationAction {
   return typeof value === 'string' && (MODERATION_ACTIONS as readonly string[]).includes(value);
+}
+
+/* Regras da comunidade citadas nas decisões. A lista fechada é do Worker
+   (`cloudflare/src/moderation.ts`); cada regra tem uma seção em
+   /comunidade/regras, com o mesmo `anchor`. */
+export const COMMUNITY_RULES_VERSION = '2026-11-30';
+
+export const MODERATION_RULES = {
+  FINANCIAL_DATA: { label: 'Dados financeiros', anchor: 'dados-financeiros' },
+  PERSONAL_DATA: { label: 'Dados pessoais', anchor: 'dados-pessoais' },
+  ABUSE: { label: 'Ofensa ou assédio', anchor: 'ofensa' },
+  SPAM: { label: 'Propaganda ou repetição', anchor: 'propaganda' },
+  ILLEGAL: { label: 'Conteúdo ilegal', anchor: 'conteudo-ilegal' },
+  OFF_TOPIC: { label: 'Fora do tema', anchor: 'fora-do-tema' },
+} as const;
+export type ModerationRule = keyof typeof MODERATION_RULES;
+
+export function isModerationRule(value: unknown): value is ModerationRule {
+  return typeof value === 'string' && Object.hasOwn(MODERATION_RULES, value);
+}
+
+/** Prazo para pedir revisão, igual ao do Worker (`APPEAL_WINDOW_DAYS`). */
+export const APPEAL_WINDOW_DAYS = 30;
+
+/** Resultado de um pedido de revisão, como o formulário da moderação envia. */
+export const APPEAL_OUTCOMES = { manter: 'UPHOLD', restaurar: 'RESTORE' } as const;
+
+export function appealOutcome(value: unknown): 'UPHOLD' | 'RESTORE' | null {
+  return typeof value === 'string' && Object.hasOwn(APPEAL_OUTCOMES, value) ? APPEAL_OUTCOMES[value as keyof typeof APPEAL_OUTCOMES] : null;
 }
 
 const LONG_DATE = new Intl.DateTimeFormat('pt-BR', {

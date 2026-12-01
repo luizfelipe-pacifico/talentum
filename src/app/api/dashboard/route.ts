@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
 import { consumeActionCode } from '@/server/action-codes';
 import { readSessionToken } from '@/server/vault/session';
+import { fail } from '@/server/http';
 import { db } from '@/server/db';
 import { getLocalProfileId } from '@/server/profile';
 import { DUE_SOON_DAYS, localAlerts } from '@/server/alerts';
-import { loadAlertInputs, loadCommittedObligations, loadConsolidatedBalance } from '@/server/dashboard-queries';
+import { loadAlertInputs, loadCommittedObligations, loadConsolidatedBalance, loadSpendingTransactions } from '@/server/dashboard-queries';
 import {
   committedSummary,
   dailyAverageCents,
@@ -14,39 +15,15 @@ import {
   percentChange,
   previousMonthToDate,
   riskFreeBalanceCents,
-  type CategoryKind,
-  type TransactionInput,
 } from '@/server/dashboard-metrics';
 
 const path = '/api/dashboard';
 
-const denied = () =>
-  NextResponse.json(
-    { error: { code: 'INVALID_ACTION_CODE', message: 'A ação não pôde ser validada.' } },
-    { status: 403, headers: { 'Cache-Control': 'no-store' } },
-  );
+const denied = () => fail('INVALID_ACTION_CODE', 'A ação não pôde ser validada.', 403);
 
 /* Centavos viajam como string: BigInt não é serializável em JSON e a formatação
    pertence à renderização (docs/PRODUCT.md, R-25). */
 const cents = (value: bigint) => value.toString();
-
-type TransactionRow = {
-  accountId: string;
-  occurredOn: Date;
-  amountCents: bigint;
-  status: string;
-  categoryId: string | null;
-  category: { kind: string } | null;
-};
-
-const toInput = (row: TransactionRow): TransactionInput => ({
-  accountId: row.accountId,
-  occurredOn: row.occurredOn,
-  amountCents: row.amountCents,
-  status: row.status,
-  categoryId: row.categoryId,
-  categoryKind: (row.category?.kind as CategoryKind | undefined) ?? null,
-});
 
 export async function GET(request: Request) {
   if (!consumeActionCode(request.headers.get('X-Action-Code'), 'GET', path, readSessionToken(request))) return denied();
@@ -65,28 +42,14 @@ export async function GET(request: Request) {
   const previous = previousMonthToDate(now);
   const periodEnd = endOfMonth(now);
 
-  const transactionSelect = {
-    accountId: true,
-    occurredOn: true,
-    amountCents: true,
-    status: true,
-    categoryId: true,
-    category: { select: { kind: true } },
-  } as const;
-
   const alertHorizon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + DUE_SOON_DAYS + 1);
 
-  const [balance, currentRows, previousRows, obligations, pendingCount, importCount, alertInputs] = await Promise.all([
+  const [balance, currentSpending, previousSpending, obligations, pendingCount, importCount, alertInputs] = await Promise.all([
     // O mesmo saldo da projeção: as duas rotas filtram pela moeda de referência (L-4).
     loadConsolidatedBalance(profileId),
-    db.transaction.findMany({
-      where: { profileId, occurredOn: { gte: current.start, lte: current.end } },
-      select: transactionSelect,
-    }),
-    db.transaction.findMany({
-      where: { profileId, occurredOn: { gte: previous.start, lte: previous.end } },
-      select: transactionSelect,
-    }),
+    // Gastos só na moeda de referência, como o saldo (L-4).
+    loadSpendingTransactions(profileId, current),
+    loadSpendingTransactions(profileId, previous),
     // Compromissos e faturas em aberto, sem contar duas vezes a fatura também
     // cadastrada como compromisso (docs/PRODUCT.md, V).
     loadCommittedObligations(profileId, periodEnd),
@@ -99,8 +62,8 @@ export async function GET(request: Request) {
 
   const alerts = localAlerts({ now, ...alertInputs });
 
-  const currentExpenses = expensesCents(currentRows.map(toInput));
-  const previousExpenses = expensesCents(previousRows.map(toInput));
+  const currentExpenses = expensesCents(currentSpending.transactions);
+  const previousExpenses = expensesCents(previousSpending.transactions);
   const committed = committedSummary(obligations, periodEnd);
 
   return NextResponse.json(
@@ -123,6 +86,8 @@ export async function GET(request: Request) {
       accountsWithKnownBalance: balance.knownAccounts,
       accountsWithUnknownBalance: balance.unknownAccounts,
       accountsInOtherCurrency: balance.accountsInOtherCurrency,
+      // Contas em outra moeda com lançamentos no mês, fora dos gastos e da média.
+      spendingAccountsInOtherCurrency: currentSpending.accountsInOtherCurrency,
       pendingCount,
       importCount,
       alerts: alerts.map((alert) =>

@@ -10,7 +10,7 @@ import { sameOrigin, siteUrl } from '../../../../server/site-url';
    só nasce quando o Worker aceita o código e consome o estado pendente. */
 
 export async function POST(request: Request) {
-  if (!sameOrigin(request.headers)) return bffError('forbidden', 403);
+  if (!sameOrigin(request.headers)) return bffError('FORBIDDEN', 403);
   const jar = await cookies();
   const mfaToken = jar.get(MFA_COOKIE)?.value;
   if (!mfaToken) return redirectNoStore(siteUrl('/entrar/verificacao?erro=expirado', request));
