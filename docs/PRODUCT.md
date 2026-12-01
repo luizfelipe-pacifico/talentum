@@ -57,7 +57,7 @@ People who have little time to manage their finances; accumulate accounts, cards
 
 ### Navigation areas
 
-The local application is organized in six areas plus global actions. Status: **Current** as navigation; Dashboard, Extratos, Conciliação, Histórico, accounts (`/contas`) and settings are functional, while Patrimônio, Invest, cards and profile remain empty-state screens (see the [Route map](#route-map)).
+The local application is organized in six areas plus global actions. Status: **Current** as navigation; every area is functional and shows its empty state when there is no data (see the [Route map](#route-map)).
 
 1. **Início** (`/`): entry point without financial numbers.
 2. **Dashboard** (`/dashboard`): verdict and supporting indicators.
@@ -169,8 +169,8 @@ This is the single authoritative list of product routes. Paths and Portuguese ro
 | `/extratos/recorrencias` | **Current** | 3 | Scheduled obligation CRUD. |
 | `/extratos/importar` | **Current** | 4 | Import wizard for CSV, OFX and PDF: select, inspect and preview (with per-row reading confidence for PDF), adjust the CSV mapping, confirm; lists previous imports. |
 | `/extratos/importar/[loteId]` | **Current** | 4 | Batch detail with counts, issues and undo. |
-| `/extratos/cartoes` | **Current** | Stage 8 | Cards with the outstanding amount and due date of the nearest open statement; register a card. Empty state with `sem-cartoes`. |
-| `/extratos/cartoes/[cartaoId]` | **Current** | Stage 8 | Card detail: edit, deactivate, fee-waiver thermometer, statements, items (typed or imported from CSV, OFX or PDF), payment link and benefits. Renders "Cartão não encontrado" for an unknown ID. |
+| `/extratos/cartoes` | **Current** | Stage 8 | Cards with the outstanding amount and due date of the nearest open statement and the estimated available limit; register a card. Empty state with `sem-cartoes`. |
+| `/extratos/cartoes/[cartaoId]` | **Current** | Stage 8 | Card detail: edit, deactivate, estimated available limit, fee-waiver thermometer, projected future instalments, statements, items (typed or imported from CSV, OFX or PDF, optionally instalment k of N), payment link, and benefits with earning rule and estimate. Renders "Cartão não encontrado" for an unknown ID. |
 | `/conciliacao` | **Current** | 6 | Persistent pending queue (`ReconciliationItem`). |
 | `/conciliacao/[reconciliationItemId]` | **Current** | 6 | Confirm, categorize (optionally creating a rule for similar entries), link an obligation, adjust or pair a transfer; shows the rule suggestion and the probable own-transfer pair; revert a decision. |
 | `/patrimonio` | **Current** | Stage 14 | Net worth, the four pillars against the 22.5%–27.5% band, assets with dated values. See [Net worth and the ARCA methodology](#net-worth-and-the-arca-methodology-stage-14). |
@@ -200,10 +200,10 @@ The batch route parameter is `[loteId]` in code. The earlier sub-routes `/extrat
 | `GET /api/vault/status`, `POST /api/vault/setup`, `POST /api/vault/unlock`, `POST /api/vault/recover` | **Current** | Local vault | The only routes that work without a session; contract in [ARCHITECTURE.md §4.8](ARCHITECTURE.md#48-local-api-contract). |
 | `POST /api/vault/lock`, `POST /api/vault/activity`, `GET`/`PATCH /api/vault/settings`, `POST /api/vault/password`, `POST /api/vault/recovery-code`, `POST /api/vault/recovery-code/confirm`, `POST /api/vault/totp`, `POST /api/vault/totp/confirm`, `POST /api/vault/totp/disable` | **Current** | Local vault | Require a session; factor changes also require the current password. |
 | `GET /api/local-summary` | **Current** | area screens | Counts of active accounts, transactions, pending transactions, open obligations and import batches; lets area screens decide between empty and existing state. |
-| `GET /api/dashboard` | **Current** | 7 | Includes the Saldo Livre de Risco, consolidated balance, month spending, daily average, committed total and reconciliation count. |
-| `GET /api/dashboard/categories` | **Current** | 7 | Spending by category. |
+| `GET /api/dashboard` | **Current** | 7 | Includes the Saldo Livre de Risco, consolidated balance, month spending, daily average, committed total and reconciliation count. Balance and spending use only the reference currency and return the accounts left out (`accountsInOtherCurrency`, `spendingAccountsInOtherCurrency`; L-4). |
+| `GET /api/dashboard/categories` | **Current** | 7 | Spending by category in the reference currency; `accountsInOtherCurrency` (L-4). |
 | `GET /api/dashboard/risk-free-balance` | **Current** | 7 | Verdict breakdown and daily cash projection (G-1). |
-| `GET /api/dashboard/cash-flow` | **Current** | 7 | Monthly income and outflow, only months with statement coverage (G-3). |
+| `GET /api/dashboard/cash-flow` | **Current** | 7 | Monthly income and outflow, only months with statement coverage (G-3), in the reference currency; `accountsInOtherCurrency` (L-4). |
 | `GET\|POST /api/profile` | **Current** | 1 | Read or create the local profile. |
 | `GET /api/onboarding`, `POST /api/onboarding` | **Current** | 1 | |
 | `PATCH /api/onboarding/[onboardingId]` | **Current** | 1 | Optimistic concurrency by `version`. |
@@ -212,7 +212,7 @@ The batch route parameter is `[loteId]` in code. The earlier sub-routes `/extrat
 | `GET\|PATCH\|DELETE /api/institutions/[institutionId]` | **Current** | 2 | Deleting with accounts is refused. |
 | `GET\|POST /api/accounts` | **Current** | 2 | |
 | `GET\|PATCH\|DELETE /api/accounts/[accountId]` | **Current** | 2 | Deleting with history is refused; deactivate instead. |
-| `GET\|POST /api/accounts/[accountId]/balance-snapshots` | **Current** | 2 | Balance as a dated fact; `fromImport` distinguishes origin. |
+| `GET\|POST /api/accounts/[accountId]/balance-snapshots` | **Current** | 2 | Balance as a dated fact; `source` is `BANK_REPORTED` (statement) or `USER_DECLARED` (typed), set only by the backend (L-3). |
 | `GET\|POST /api/accounts/[accountId]/pix-identifiers` | **Current** | 2 | Masked values only. |
 | `GET\|PATCH\|DELETE /api/accounts/[accountId]/pix-identifiers/[pixIdentifierId]` | **Current** | 2 | Cleartext only with `?reveal=1`. |
 | `GET\|POST /api/categories` | **Current** | 3 | |
@@ -254,11 +254,11 @@ The batch route parameter is `[loteId]` in code. The earlier sub-routes `/extrat
 | `GET\|POST /api/assets/[assetId]/snapshots` | **Current** | Stage 14 | Dated values; requires `idempotencyKey`. |
 | `GET /api/portfolio` | **Current** | Stage 14 | Net worth, pillar shares, band and survival status. |
 | `POST /api/portfolio/contribution-simulation` | **Current** | Stage 14 | Simulation only; answers `status: "survival"` while survival mode is active. |
-| `GET\|POST /api/cards` | **Current** | Stage 8 | Nickname unique per profile; never a card number. |
+| `GET\|POST /api/cards` | **Current** | Stage 8 | Nickname unique per profile; never a card number; estimated available limit per card; `idempotencyKey` on create. |
 | `GET\|PATCH\|DELETE /api/cards/[cardId]` | **Current** | Stage 8 | Deleting with statements is refused; deactivate instead. |
-| `POST /api/cards/[cardId]/statements` | **Current** | Stage 8 | One statement per due date. |
-| `POST /api/cards/[cardId]/benefits` | **Current** | Stage 8 | One record per program. |
-| `PATCH\|DELETE /api/card-benefits/[benefitId]` | **Current** | Stage 8 | |
+| `POST /api/cards/[cardId]/statements` | **Current** | Stage 8 | One statement per due date; `idempotencyKey`; timeline event. |
+| `POST /api/cards/[cardId]/benefits` | **Current** | Stage 8 | One record per program; optional earning rule; `idempotencyKey`. |
+| `PATCH\|DELETE /api/card-benefits/[benefitId]` | **Current** | Stage 8 | Balance, expiration and earning rule. |
 | `GET\|PATCH\|DELETE /api/card-statements/[statementId]` | **Current** | Stage 8 | Items, payments and payment candidates. |
 | `POST /api/card-statements/[statementId]/items` | **Current** | Stage 8 | Idempotent by `clientKey`. |
 | `DELETE /api/card-statements/[statementId]/items/[itemId]` | **Current** | Stage 8 | |
@@ -281,6 +281,7 @@ The batch route parameter is `[loteId]` in code. The earlier sub-routes `/extrat
 | `POST /api/timeline-events/[timelineEventId]/revert` | **Current** | 8 | |
 | `GET /api/updates` | **Current** | Update notice | Backend query to GitHub Releases of the official repository. |
 | `POST /api/updates/postpone` | **Current** | Update notice | 24-hour postponement per version. |
+| `GET`, `PUT /api/updates/channel` | **Current** | Update notice (Stage 21) | Release channel `stable` (default) or `beta`, the installed version and the release list URL. |
 | `GET /api/news` | **Current** | Stage 15 | Public news from the Worker; `status: ok \| unconfigured \| offline`. |
 | `GET /api/news/[newsId]` | **Current** | Stage 15 | One item; `404 NEWS_NOT_FOUND`. |
 | `POST /api/news/[newsId]/summary` | **Current** | Stage 16 | Summary of the public article; `method: AI \| EXTRACT`. |
@@ -300,10 +301,12 @@ Landing page and BFF (`apps/web`, published to Vercel). Pages:
 | `/conta` | **Current** | Protected: public name, two-step verification, sessions, sign out, account deletion (typed `EXCLUIR`). |
 | `/conta/mfa`, `/conta/mfa/codigos` | **Current** | Authenticator enrollment (server-rendered QR) and one-time display of recovery codes. |
 | `/comunidade` | **Current** | Public list of suggestions, recent or most supported, with pagination. |
-| `/comunidade/[postId]` | **Current** | Post, comments with one reply level, support, report, author edit/delete, moderator actions. |
+| `/comunidade/[postId]` | **Current** | Post, comments with one reply level, support, report, author edit/delete, moderator actions. A hidden post or comment stays readable to its author, with a link to the decision. |
 | `/comunidade/nova` | **Current** | Protected form to write a suggestion (Turnstile). |
 | `/comunidade/pessoa/[profileId]` | **Current** | Minimal public profile: name, month of joining, posts. |
-| `/comunidade/moderacao` | **Current** | Moderators only: report queue. |
+| `/comunidade/moderacao` | **Current** | Moderators only: tabs `Denúncias` (report queue; hiding cites a rule) and `Pedidos de revisão` (open appeals: restore the content or keep the decision, with a reply). |
+| `/comunidade/regras` | **Current** | Public community policy (draft pending legal review): what is welcome, the six removal rules with anchors, reports, what moderation can do, how to appeal, data and retention. Linked from the community list, the new-post form, moderation forms, the site footer and Terms §5. |
+| `/comunidade/revisoes` | **Current** | Signed-in author: moderation decisions on their content with rule, reason and date; one appeal per decision within 30 days, and its result. A banner on `/comunidade` points here while an appeal is possible. |
 | `/termos`, `/privacidade` | **Current** | Draft documents pending legal review, versioned (`LEGAL_VERSIONS`). |
 
 BFF route handlers (`/api/auth/*`, `/api/releases/*`, `/api/conta/*`, `/api/comunidade/*`) and every Worker route, with their contracts and protections, are specified in [ARCHITECTURE.md §3.5](ARCHITECTURE.md#35-cloud-api-contract-worker-and-bff) and [SECURITY.md](SECURITY.md); that is the single list.
@@ -597,7 +600,7 @@ The monthly income/outflow chart and the cash projection are **Current**. Tempor
 - the palette validation required by R-20 is no longer pending: `scripts/validate-palette.mjs` is versioned and `tests/palette.test.mjs` locks the reproduction of the recorded verdicts;
 - the gain and loss tokens were ratified with measurement in both themes, closing Dashboard decision 2.
 
-**Resolved (2026-11-20):** the verdict and the projection read the same `loadConsolidatedBalance` in the reference currency, and the verdict says how many accounts in another currency were left out (L-4).
+**Resolved (2026-11-20):** the verdict and the projection read the same `loadConsolidatedBalance` in the reference currency, and the verdict says how many accounts in another currency were left out (L-4). Since 2026-12-01 month spending, daily average, categories and cash flow follow the same rule.
 
 **Local alerts (Current, MVP 6).** The attention band shows, above the reconciliation queue, alerts computed by the backend from stored data (`src/server/alerts.ts`): overdue obligations, obligations due today or in the next 3 days, and accounts with no new data (balance, statement or entry) for more than 30 days. Each alert names the items with amount and written-out date and offers the next step (`Abrir obrigações`, `Importar extrato`, `Informar saldo em Contas`). No alert leaves the device. Coverage: `tests/alerts.test.mjs`.
 
@@ -709,7 +712,7 @@ The simulation names no ticker or product (the source's ETF suggestion is supers
 
 Status: **Current**. Not part of the MVP scope; delivered as Stage 8 of [ROADMAP.md](ROADMAP.md).
 
-**What it does.** Tracks credit cards without ever asking for a card number: a nickname, optional last four digits, closing and due days, limit, annual fee and an optional fee-waiver rule. Each card has statements (closing date, due date, total, estimated or not), statement items (typed, or imported from CSV, OFX or PDF), the link between a statement and the bank entry that paid it, and benefit programs (cashback, points or miles, with the next expiration).
+**What it does.** Tracks credit cards without ever asking for a card number: a nickname, optional last four digits, closing and due days, limit, annual fee and an optional fee-waiver rule. Each card has statements (closing date, due date, total, estimated or not), statement items (typed, or imported from CSV, OFX or PDF, each optionally marked as instalment k of N), the link between a statement and the bank entry that paid it, the future instalments projected from those items, an estimated available limit, and benefit programs (cashback, points or miles, with the next expiration and an optional earning rule that estimates what the current statement earns).
 
 **Flow.**
 
@@ -719,12 +722,19 @@ Status: **Current**. Not part of the MVP scope; delivered as Stage 8 of [ROADMAP
 4. After paying, import the bank statement. `/conciliacao/faturas` lists, for each open statement, the outflows from 15 days before to 7 days after the due date, from the card's payment account when set, that equal (`Valor igual ao que falta`) or are below (`Pagamento parcial`) what is still owed. The person confirms; the statement becomes `paid` when the linked payments cover the total, and the link can be undone.
 5. The **fee-waiver thermometer** shows how much spending is still needed to waive the annual fee: per statement (the open statement closest to its due date) or per calendar year (statements due in the year). Spending is the sum of charges; refunds and payments do not count; a statement without items counts its total. Without a rule there is no thermometer.
 6. **Benefits** show the balance and, when informed, how much expires and when; a program expiring within 60 days is flagged.
+7. **Instalment projection (Current).** A statement item marked as instalment k of N (typed as `2/10`, or read from an imported description ending in `PARC 02/10`, `02/10` or `2 de 10`) projects instalments k+1 to N into the following months, on the card's due day (short months use their last day), with the same amount, always as an **estimate**. The same purchase typed in two statements is recognized by card, description without the instalment suffix, amount, instalment count and month of the first instalment, and projects once from the most advanced instalment; two identical purchases in one statement stay two. A projected instalment is left out when (a) the card already has a statement that is not cancelled in that month: the registered statement is the source of the amount, as for an obligation linked to the card (see V); (b) its due date is before today; (c) the item is a credit. Pure rule: `projectInstalments` in `src/server/cards.ts`. The card screen lists the projected months under "Parcelas futuras", and the new-statement form shows how much is projected for the chosen due month so the person can include it in an estimated total.
+8. **Committed total (Current).** Projected instalments due until the end of the period enter the committed total of the dashboard (V and I-4), the Saldo Livre de Risco detail and survival mode, grouped per card and month as `Parcelas previstas <nickname>`, marked as estimated (so the verdict counts them among the estimated obligations). A month that has an open obligation linked to the same card (`creditCardId`) does not receive them: the typed bill represents the whole statement of that month. Pure rule: `projectedInstalmentsDue`; loader: `loadCommittedObligations` in `src/server/dashboard-queries.ts`, shared by the three readings.
+9. **Available limit (Current).** Limit minus the outstanding amount of the card's open statements minus its projected instalments, shown as "Limite disponível estimado" with a usage bar on the card list and on the card screen. Purchases of the current cycle that were not typed or imported are unknown, so the number is always labelled an estimate and the screen tells the person to check the exact amount in the bank's app. Above the limit, the screen says by how much instead of showing a negative balance. Without a limit there is no available limit. Pure rule: `availableLimit`.
+10. **Benefit earning rules (Current).** Each program may carry the rule printed in its contract: cashback as a percentage of spending (stored in hundredths of a percentage point, 150 = 1.5%, at most 100%); points or miles per real or per US dollar spent (stored in thousandths, 2200 = 2.2 per unit). A per-dollar rule requires the dollar rate the person wants to use, in BRL cents. The estimate uses the spending of the current statement (the open statement closest to its due date, or the most recent one when none is open: the same basis as the per-statement fee-waiver thermometer) and rounds **down**. The screen says "Estimativa ... cerca de ..." and "O valor creditado pelo programa pode ser diferente": the program decides the credit, Talentum never promises a value. Pure rules: `estimateEarnings`, `checkEarnRule`.
+11. **Timeline (Current).** Creating, editing, cancelling, reopening and deleting a statement, linking a payment and undoing the link each write a `card_statement` event in the same transaction as the change, in the `Cartões` domain of `/historico`. Like other events, they carry fixed text only: no amount, nickname, date or transaction description.
+12. **Onboarding (Current).** The `Posição atual` step of the first access has a card block (Block 4) that registers the card, the current statement total and its instalment purchases through the same APIs.
+13. **Idempotent writes (Current).** Registering a card, a statement or a benefit program requires an `idempotencyKey` generated by the form once per open form; a repeated submit (double click, retry after a lost response) returns the record already created with `200` and `replayed: true`, and two simultaneous submits fall on the unique `(profileId, idempotencyKey)` and return the winner. A different submit with the same nickname, due date or program still answers `409`. Every submit button is locked while the request runs. Regression test: `tests/regression/card-creates-not-idempotent-and-prisma-errors-unmapped.test.mjs`.
 
-**UI routes:** `/extratos/cartoes`, `/extratos/cartoes/[cartaoId]`, `/conciliacao/faturas`. **Local APIs:** see the route map; contracts in [ARCHITECTURE.md](ARCHITECTURE.md), §4.8. **Tables:** `CreditCard`, `CardStatement`, `CardStatementItem`, `CardStatementPayment`, `CardBenefit` ([DATABASE.md](DATABASE.md)). **Migration:** `cards_statements`.
+**UI routes:** `/extratos/cartoes`, `/extratos/cartoes/[cartaoId]`, `/conciliacao/faturas`. **Local APIs:** see the route map; contracts in [ARCHITECTURE.md](ARCHITECTURE.md), §4.8. **Tables:** `CreditCard`, `CardStatement`, `CardStatementItem`, `CardStatementPayment`, `CardBenefit` ([DATABASE.md](DATABASE.md)). **Migrations:** `cards_statements`, `cards_instalments_limits`.
 
-**Done when:** a card and its statement change the committed total of the dashboard; linking the payment removes it; no write duplicates on a repeated click, a repeated file or concurrent requests; every route requires an action code and scopes by profile. **Met:** `tests/cards.test.mjs` (cycle, thermometer, candidates, item keys, dashboard term), `tests/cards-contracts.test.mjs` (migration, routes, screens) and `tests/import-pdf.test.mjs`.
+**Done when:** a card and its statement change the committed total of the dashboard; linking the payment removes it; no write duplicates on a repeated click, a repeated file or concurrent requests; every route requires an action code and scopes by profile. **Met:** `tests/cards.test.mjs` (cycle, thermometer, candidates, item keys, dashboard term), `tests/cards-instalments.test.mjs` (projection, committed instalments, available limit, earning estimate and rule validation), `tests/cards-contracts.test.mjs` and `tests/cards-planned-contracts.test.mjs` (migrations, routes, timeline events, screens, onboarding block), `tests/import-pdf.test.mjs`, and the end-to-end flows in `tests/e2e/cards.spec.ts` (onboarding card with an instalment purchase, available limit and future instalments, earning estimate, replayed submits, double clicks and the timeline event).
 
-**Planned:** card statements in the onboarding (Block 4 still records answers only), instalment projection into future statements, available limit, statement events in the timeline, and earning rules for benefits. **Current:** an obligation linked to a card does not weigh when that card has a statement due in the same month, so the bill is not subtracted twice (see V).
+**Current:** an obligation linked to a card does not weigh when that card has a statement due in the same month, so the bill is not subtracted twice (see V). **Open:** the projection cannot see purchases of the current cycle that were neither typed nor imported, and an estimated statement typed before closing replaces the projection of its month even if the person left the instalments out of the total; the screens say both. Instalments whose amount differs between instalments (interest or rounding on the first one) are projected with the amount of the instalment that was entered.
 
 ## Onboarding and initial financial snapshot
 
@@ -832,6 +842,8 @@ Per account: **"Do you want to register a Pix key of this account so we can iden
 Before the field, repeat: **The key will be encrypted and saved only on this device.**
 
 #### Block 4 — Cards and card statements
+
+**Current** (Stage 8): a card block inside the `Posição atual` step (`/onboarding/posicao-atual`, `src/components/onboarding-cards.tsx`) asks the questions below through `POST /api/cards`, `POST /api/cards/[cardId]/statements` and `POST /api/card-statements/[statementId]/items`, each with its own idempotency key, so a retry after a failed step reuses what was already saved. Deliberate differences from the table: the issuing institution is optional (typed as text, reusing an existing institution of the same name), as on the card screen; the statement dates are suggested from the due and closing days and editable; and each instalment purchase is asked as "amount per instalment" plus "which instalment is in this statement" (`3/10`, the way statements print it) instead of "remaining count", which gives the same projection without asking the person to subtract. The answers become real cards and statements, not `OnboardingAnswer` rows.
 
 Opening question: **"Do you have a credit card with an open statement or instalment purchases?"** For each card:
 
@@ -999,7 +1011,7 @@ Every table has an `id`; relations use IDs. Names below are aligned with the imp
 | `Institution` | `profileId` | locally registered institution | **Current** |
 | `Account` | `profileId`, `institutionId` | account, wallet or brokerage | **Current** |
 | `PixIdentifier` | `profileId`, `accountId` | encrypted own key, HMAC index, type and validity | **Current** (name fixed, L-6) |
-| `BalanceSnapshot` | `accountId`, `baselineId?` | balance, date, origin and confidence | **Current** for balance, date and statement origin (`importBatchId`); `baselineId`, declared origin and confidence Planned (L-3) |
+| `BalanceSnapshot` | `accountId`, `baselineId?` | balance, date, origin and confidence | **Current** for balance, date and origin (`source`: `BANK_REPORTED` or `USER_DECLARED`); `baselineId` and confidence Planned (L-3) |
 | `CreditCard` | `profileId`, `institutionId`, `paymentAccountId?` | card and due dates | Planned (Stage 8) |
 | `Statement` | `creditCardId` | open/closed card statement | Planned (Stage 8) |
 | `ScheduledObligation` | `profileId`, `accountId?`, `categoryId?` | recurring bill or instalment | **Current** |
@@ -1132,7 +1144,7 @@ The order is narrative (Lesson 6, starting with the end): the answer first, then
 #### Normative rules
 
 - **R-1. One verdict.** The Saldo Livre de Risco is the Dashboard's hero figure, top left, in the largest type on the screen. The raw bank balance is a **secondary** indicator and never appears larger than the Saldo Livre de Risco. While the verdict does not exist, no other number may be promoted to hero; a panel without a verdict is preferable to one promoting the wrong metric.
-- **R-2. The verdict is explainable.** Next to the number: the covered period and a path to the breakdown (confirmed balance − open card statements − recurring bills − scheduled debits). The formula and criteria must be explainable on screen, not hidden.
+- **R-2. The verdict is explainable.** Next to the number: the covered period and a path to the breakdown (confirmed balance − open card statements − recurring bills − scheduled debits). The formula and criteria must be explainable on screen, not hidden. **Current** (30 November 2026): the verdict card shows the subtraction in one line and an `Entender o cálculo` disclosure (a button with `aria-expanded` that opens the breakdown in place) listing the account balance with its oldest reference date, the committed amount with the count of open obligations and card statements due by the end of the period, the result, and why expected income and pending reconciliation stay out, plus a link to the registered obligations (`CalculationExplainer` in `src/components/dashboard.tsx`).
 - **R-3. Ceiling of six.** At most six metric elements above the fold, one of them the verdict. Indicators that measure the software (count of batches, of accounts) never occupy the metric strip; they belong to their domain route or the status footer.
 - **R-4. Every number has a comparison.** No indicator is published without at least one of: change against the previous period, progress against a goal, or sparkline. A number without reference does not go on screen.
 - **R-5. One visual element per card.** Sparkline **or** minimal bar **or** trend arrow. Never all three.
@@ -1147,7 +1159,7 @@ The order is narrative (Lesson 6, starting with the end): the answer first, then
 #### Color in visualization
 
 - **R-13. The brand stays in the chrome.** Talentum's institutional palette is warm and almost monochrome: excellent for interface, unsuitable as a categorical palette (the original two-brown chart pair failed luminance, chroma and normal-vision separation, ΔE 9.7 in dark mode). Amber (`#B8773D`, 3.60:1 light / 4.11:1 dark) is the **emphasis color** — one highlighted series against grey — not a categorical slot.
-- **R-14. Semantic tokens are never series colors.** `--ok`, `--warn`, `--err` and `--info` mean state. They pass as text in both themes (measured: `--ok` 6.25:1 / 6.34:1, `--warn` 4.82:1 / 6.93:1, `--err` 8.97:1 / 5.93:1, `--info` 6.89:1 / 6.85:1 on `#FFFDF8` / `#2A2622`) but fail against each other as fills (`--err` ↔ `--ok` ΔE 6.0 under deuteranopia; `--info` ↔ `--ok` ΔE 10.1 with normal vision, below the floor of 15). Every semantic use comes with **icon and label**, never color alone.
+- **R-14. Semantic tokens are never series colors.** `--ok`, `--warn`, `--err` and `--info` mean state. They pass as text in both themes (measured: `--ok` 6.25:1 / 6.34:1, `--warn` 5.69:1 / 6.93:1 (light value `#7d6217` since 30 November 2026; the earlier `#8a6d1b` measured 4.82:1 here but failed on `--sunken` and `--warn-s`), `--err` 8.97:1 / 5.93:1, `--info` 6.89:1 / 6.85:1 on `#FFFDF8` / `#2A2622`) but fail against each other as fills (`--err` ↔ `--ok` ΔE 6.0 under deuteranopia; `--info` ↔ `--ok` ΔE 10.1 with normal vision, below the floor of 15). Every semantic use comes with **icon and label**, never color alone.
 - **R-15. Validated categorical palette.** Slot 1, the de-emphasis grey and the gain/loss pair are **ratified** in [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) as `--data-1`, `--data-recessive`, `--data-gain` and `--data-loss`, and are the ones the Dashboard uses (**Current**). The eight slots below remain **Open** until a multi-series categorical chart exists; none of the three current charts is of that kind:
 
 | Slot | Hue | Light | Dark |
@@ -1247,6 +1259,8 @@ No element enters the screen without a closed formula and a confirmed data origi
 
 The product's central metric: confirmed balances minus obligations within the period; uncertain future income never increases it.
 
+On screen the formula is explained with the person's own figures through `Entender o cálculo` next to the hero figure (R-2, **Current**).
+
 ```text
 SaldoLivreDeRisco = ConsolidatedBalance
                   − Σ ScheduledObligation.amountCents
@@ -1262,6 +1276,7 @@ Expected future income (`IncomeSource`) **does not enter**, deliberately: an inf
 | Consolidated balance | I-1 | **Current** |
 | Open obligations in the period | `ScheduledObligation` | **Current** (`mvp_scheduled_obligations`) |
 | Open card statements | `CardStatement` minus linked `CardStatementPayment` | **Current** (Stage 8, `cards_statements`) |
+| Projected card instalments | items marked as instalment k of N, in months without a statement or a linked obligation, as estimates | **Current** (Stage 8, rule in [Cards, statements and benefits](#cards-statements-and-benefits-stage-8), item 8) |
 
 **Card statements: the second term (Current, Stage 8).** In the MVP an open card statement was represented as a `ScheduledObligation`. Stage 8 added `CardStatement`, and the formula gained the second term recorded here before it existed:
 
@@ -1311,8 +1326,8 @@ An account without any snapshot **does not contribute zero**: it contributes "un
 | Active accounts | `Account.isActive` | **Current** |
 | Latest balance per account | `BalanceSnapshot` | **Current** |
 | Later entries | `Transaction` | **Current** |
-| Reference currency | `Account.currency` | **Current** field; `GET /api/dashboard` does not filter by currency, the projection route keeps only `BRL` (L-4, Open) |
-| Balance origin and confidence | `BalanceSnapshot.importBatchId` | statement vs. hand-entered origin **Current**; confidence Planned (L-3) |
+| Reference currency | `Account.currency` | **Current**: every dashboard route keeps only `BRL` accounts and states how many were left out (L-4) |
+| Balance origin and confidence | `BalanceSnapshot.source` | origin (`BANK_REPORTED`/`USER_DECLARED`) **Current**; confidence Planned (L-3) |
 
 #### I-2 — Month spending
 
@@ -1412,8 +1427,8 @@ Form: **diverging bar anchored at zero** — income above, outflow below, neutra
 
 - **L-1 — Resolved (11 September 2026).** `ScheduledObligation` needed fields no document defined. Migration `mvp_scheduled_obligations` created it with `amountCents` (`BigInt`; no subtraction without a value), `dueDate` (civil date; no period or step without it), `status` (`open` / `paid` / `cancelled`; without it a paid obligation would keep being deducted and the verdict would be permanently pessimistic — the most critical field), `recurrence` (a monthly bill generates the period's occurrences) and `isEstimated` (onboarding accepts approximate values; the verdict signals estimates). See [DATABASE.md](DATABASE.md).
 - **L-2 — Resolved (12 September 2026).** Migration `mvp_import_details` added `periodStart` and `periodEnd` to `ImportBatch`, and the Feature 4 importer writes them from the interval detected in the file. Temporal coverage per account can now be queried, and G-3 shows it on the chart. Original record: the schema had only format, fingerprint, status, file name and `importedAt` — the import date, not the statement interval — so the system could not distinguish "month without movement" from "month without statement".
-- **L-3 — Partially resolved.** Migration `balance_snapshot_source` added `BalanceSnapshot.importBatchId`, so a balance from a statement is distinguishable from one entered by hand (`fromImport` in the API). **Open:** onboarding asks "Did the balance come from the bank or is it estimated?" (`BANK_REPORTED` or `USER_DECLARED`), and there is still no explicit origin/confidence field for hand-entered values. Without a `source` field the Dashboard cannot fully satisfy R-26 nor separate confirmed from declared values.
-- **L-4 — Resolved for the verdict and projection (20 November 2026); multi-currency itself stays Open.** `Account.currency` exists with default `BRL`. `GET /api/dashboard` still sums cents from all active accounts without checking currency (verified in `src/app/api/dashboard/route.ts`), while `loadConsolidatedBalance` in `src/server/dashboard-queries.ts`, used by the projection route, keeps only `BRL` accounts, so verdict and projection can diverge. Onboarding offers only BRL. Until onboarding decision 8 (multiple currencies) is made, both routes should filter by the same reference currency and state on screen how many accounts were left out. **Done:** both routes now use `loadConsolidatedBalance` with `REFERENCE_CURRENCY = 'BRL'` and return `accountsInOtherCurrency`, which the Dashboard states (`tests/regression/dashboard-currency-divergence.test.mjs`). Month spending, categories and cash flow still sum every account and are revisited with decision 8.
+- **L-3 — Origin resolved (1 December 2026); confidence stays Open.** Migration `balance_snapshot_source` added `BalanceSnapshot.importBatchId`, and migration `balance_snapshot_origin` added the explicit `source`: `BANK_REPORTED` when the balance was read from an imported statement, `USER_DECLARED` when the person typed it (account creation or "Registrar saldo"). The backend sets it; the client cannot claim a typed balance came from the bank. Existing rows were backfilled from `importBatchId`. The account list shows the latest balance date followed by "do extrato" or "informado por você", and the account screen shows the origin next to the balance date and on every row of the balance history. **Open:** onboarding does not ask whether a typed balance was copied from the bank app or estimated, so a typed balance is never marked as confirmed, and the Dashboard does not yet separate confirmed from declared values in the consolidated balance (R-26).
+- **L-4 — Resolved for every Dashboard aggregate (20 November and 1 December 2026); multi-currency itself stays Open.** `Account.currency` exists with default `BRL`. Originally `GET /api/dashboard` summed cents from all active accounts without checking currency, while `loadConsolidatedBalance`, used by the projection route, kept only `BRL` accounts, so verdict and projection could diverge. Onboarding offers only BRL. Until onboarding decision 8 (multiple currencies) is made, every aggregate filters by the same reference currency and states on screen how many accounts were left out. **Done:** both routes now use `loadConsolidatedBalance` with `REFERENCE_CURRENCY = 'BRL'` and return `accountsInOtherCurrency`, which the Dashboard states (`tests/regression/dashboard-currency-divergence.test.mjs`). **Done (1 December 2026):** month spending, daily average, spending by category and cash flow (I-2, I-3, G-2, G-3) read the same `loadSpendingTransactions` (`src/server/dashboard-queries.ts`), which keeps only entries of `BRL` accounts and counts the accounts in another currency that had entries in the period. The Dashboard says so under the month spending card and under both charts ("Só contas em real. N conta(s) em outra moeda ficou/ficaram de fora…"); `tests/regression/spending-aggregates-mix-currencies.test.mjs`. Converting currencies stays with decision 8.
 - **L-5 — Partially resolved.** `OwnAccountTransfer` exists (`mvp_reconciliation`) and reconciliation can pair two entries as an own transfer under a `transfer`-kind category, which removes them from I-2, G-2 and G-3 (**Current**). **Current (20 November 2026):** probable pairs are detected automatically when entries are written (amount, sign, other account, 3-day window and own `PixIdentifier` values through the HMAC index) and offered in the queue; the person confirms. **Open:** until the person confirms, the two entries still count as expense and income.
 - **L-6 — Resolved (12 September 2026).** `ScheduledObligation` was fixed by migration `mvp_scheduled_obligations` and `PixIdentifier` by migration `mvp_pix_identifiers`; `RecurringObligation` and `PixKey` are retired names.
 
@@ -1503,25 +1518,29 @@ The chroma floor applies only to **categorical** marks. The de-emphasis grey is 
 5. **Resolved:** the palette validator is versioned (`scripts/validate-palette.mjs`) and `tests/palette.test.mjs` locks the reproduction of the recorded verdicts; CI runs it through `pnpm test`.
 6. **Resolved:** `ScheduledObligation` fields (migration `mvp_scheduled_obligations`); the CRUD and recurrences screen are Current (Feature 3).
 7. **Resolved:** `periodStart` and `periodEnd` added by `mvp_import_details` (L-2); coverage is displayed on G-3 (partial months faded and labeled, uncovered months omitted).
-8. **Open:** add an explicit origin/confidence to `BalanceSnapshot` (L-3), aligned with `BANK_REPORTED` / `USER_DECLARED`; statement origin is already distinguishable through `importBatchId`.
+8. **Resolved for origin (1 December 2026):** `BalanceSnapshot.source` is `BANK_REPORTED` or `USER_DECLARED` and the account screens show it. Confidence (confirmed versus estimated typed balance) stays Open with L-3.
 9. **Open:** resolve onboarding decision 8 (multiple currencies in the MVP), which blocks the L-4 fix.
 10. **Resolved (12 September 2026):** the names are `ScheduledObligation` and `PixIdentifier`, fixed by their migrations (L-6).
 
 ## New-version notice and application update
 
-Status: **Partial** (20 November 2026). **Current:** the backend query, the dialog with `Baixar agora` and `Adiar`, the 24-hour postponement and, in the Electron main process, the download with checksum and signature verification for Windows and macOS. **Planned:** the release signing key; until it exists the main process refuses to install (`SIGNING_KEY_MISSING`) and the dialog leads to the release page instead, so nothing unsigned is ever executed. Contracts in [ARCHITECTURE.md](ARCHITECTURE.md) (4.5 and 4.8); tests in `tests/updates.test.mjs`. The `nova-versao` illustration is rendered in both themes.
+Status: **Partial** (30 November 2026). **Current:** the backend query per release channel, the dialog with `Baixar agora` and `Adiar`, the 24-hour postponement, the channel setting in Configurações > Atualizações with rollback guidance, and, in the Electron main process, installation on Windows and macOS gated by a signed release manifest and the installer's SHA-256. **Planned:** the release signing key; until it exists the main process refuses to install (`SIGNING_KEY_MISSING`) and the dialog leads to the release page instead, so nothing unverified is ever executed. Contracts in [ARCHITECTURE.md](ARCHITECTURE.md) (4.5 and 4.8); release format and pipeline in [BEST_PRACTICES.md](BEST_PRACTICES.md#releases); tests in `tests/updates.test.mjs` and `tests/release-manifest.test.mjs`. The `nova-versao` illustration is rendered in both themes.
 
-The behavior can only operate once signed installers are published on GitHub Releases (MVP 1 and MVP 2). Until then the checker finds no new version and nothing appears.
+The behavior can only operate once releases are published on GitHub Releases (MVP 1 and MVP 2). Until then the checker finds no new version and nothing appears.
 
 ### What the person sees
 
-When the official GitHub repository has a stable release with a version greater than the running application, Talentum opens a dialog:
+When the official GitHub repository has a release of the person's channel with a version greater than the running application, Talentum opens a dialog:
 
-- `nova-versao` illustration, title `Nova versão disponível`, current and new version, and a short summary of the release notes;
-- **Download now** (`Baixar agora`): downloads the installer of the running platform (`.exe` on Windows, `.dmg` for the Mac's architecture on macOS), checks integrity and signature, closes the application and opens the installer (Windows) or the disk image (macOS), which replaces the installed version;
+- `nova-versao` illustration, title `Nova versão disponível` (or `Nova versão beta disponível` on the beta channel, with a line recommending a backup first), current and new version, and the release notes as plain text;
+- **Download now** (`Baixar agora`): checks the signed manifest, downloads the installer of the running platform (`.exe` on Windows, `.dmg` for the Mac's architecture on macOS), checks its size and SHA-256, closes the application and opens the installer (Windows) or the disk image (macOS), which replaces the installed version;
 - **Postpone** (`Adiar`): closes the dialog and does not ask again for the same version for 24 hours.
 
-The dialog never appears during an import or a write in progress; it waits for the operation to finish.
+When installation is refused, the dialog says why in one sentence (no release key yet, failed verification, an intermediate version required first, or the platform installs from the release page) and offers `Abrir a página da versão`.
+
+The dialog never appears during an import or over another dialog; it waits for them to finish.
+
+**Configurações > Atualizações** shows the installed version and the channel choice: `Só versões estáveis` (default, recommended) or `Versões beta também` (earlier features that may have bugs, with a backup recommendation). The choice is saved at once, like the other settings. The same card explains how to go back to a previous version (the app never downgrades by itself) and links to the release list on GitHub and to Dados e backup. The pattern follows browser and operating-system beta programs (Chrome Beta, macOS beta updates, Windows Insider): stable by default, beta as an explicit opt-in that states the risk.
 
 ### Technical flow
 
@@ -1532,42 +1551,45 @@ sequenceDiagram
     participant G as GitHub Releases
     participant M as Electron main
     R->>B: GET /api/updates (with X-Action-Code)
-    B->>G: latest stable release of the official repository
-    G-->>B: tag, notes and assets
-    B-->>R: new version, notes and asset ID
+    B->>G: releases of the official repository
+    G-->>B: tags, pre-release flags, notes and assets
+    B-->>R: newest version of the person's channel, sanitized notes
     R->>R: dialog "Baixar agora" or "Adiar"
-    R->>M: install request through preload (narrow IPC)
+    R->>M: install request through preload (one version string)
+    M->>G: release by tag, manifest and its signature
+    M->>M: verifies the Ed25519 signature, version, channel, no downgrade, minimum version
     M->>G: downloads the installer over HTTPS
-    M->>M: checks published SHA-256 and Authenticode signature
+    M->>M: checks size and SHA-256 against the manifest and GitHub's digest
     M->>M: runs the installer and quits the app
 ```
 
-1. **Query:** at start-up and every 6 hours, the local backend queries the public releases API of the official repository, which is fixed in code and not configurable by the renderer. Only stable releases count (not `draft`, not `prerelease`).
-2. **Comparison:** SemVer (`MAJOR.MINOR.PATCH`), compared numerically with the running package version. Invalid tags are ignored.
-3. **Contract:** the renderer never talks to GitHub. It receives from the local backend only version, sanitized notes and the asset identifier.
-4. **Download and install:** done by the Electron main process, triggered by a specific preload method. Main downloads only from the GitHub releases domain, checks the SHA-256 published in the release and the installer signature, and only then runs it and quits the app. Failure in any check cancels the installation and shows an error, executing nothing.
-5. **Postpone:** the postponed date and version are stored in `UserPreference`, in local SQLite.
+1. **Query:** at start-up and every 6 hours, the local backend queries the public releases API of the official repository, which is fixed in code and not configurable by the renderer. Drafts never count. The stable channel counts only releases with a `X.Y.Z` tag not marked pre-release; the beta channel also counts pre-releases tagged `X.Y.Z-beta.N`. A release whose tag and pre-release flag disagree is ignored. The cache is kept per channel.
+2. **Comparison:** SemVer precedence, with a beta before its stable version (`1.2.0-beta.3` < `1.2.0`). Invalid tags are ignored.
+3. **Contract:** the renderer never talks to GitHub. It receives from the local backend only version, channel, sanitized notes, the release page and the asset identifier.
+4. **Download and install:** done by the Electron main process, triggered by a specific preload method. Main downloads only from GitHub hosts, verifies the signed release manifest before downloading and the installer's size and SHA-256 after, and only then runs it and quits the app. Failure in any check cancels the installation, deletes the file and shows the reason, executing nothing.
+5. **Preferences:** the channel (`updates.channel`) and the postponed version and date (`updates.postponed`) are stored in `UserPreference`, in the local encrypted SQLite.
 
 ### Security
 
-- No financial data, person identifier or telemetry is sent in the query: it is anonymous and only reads the public release.
-- An installer without a valid signature or with a divergent checksum is never executed.
-- Repository and asset name are fixed at build time; the renderer never chooses a URL.
+- No financial data, person identifier or telemetry is sent in the query: it is anonymous and only reads the public release list. The channel choice never leaves the device.
+- An installer is executed only after the manifest signature verifies against the release public key fixed in the app and its size and SHA-256 match the manifest; a downgrade is refused even with a valid signature.
+- Repository and asset names are fixed at build time; the renderer never chooses a URL.
+- Release notes are shown as plain text: HTML, links, images, code blocks, Markdown marks and control or bidirectional characters are removed and the text is cut at 600 characters.
 - The query respects the public GitHub API limit and fails silently: without network, nothing is shown.
-- Linux (AppImage) comes after the first Windows delivery; until then the dialog leads to the release page. macOS (DMG for Apple silicon and Intel) is a target too; installing on macOS also requires the build to be signed with an Apple Developer ID and notarized (Planned).
+- Linux (`deb` and AppImage) installs from the release page; the dialog links there. Installing on macOS also requires the build to be signed with an Apple Developer ID and notarized (Planned), and on Windows Authenticode signing avoids the SmartScreen warning (Planned).
 - **Current:** in the browser (without Electron), and whenever the main process refuses, the dialog offers `Abrir a página da versão`, a link to the release on github.com; the person downloads and checks the published SHA-256 by hand.
 
 ### Done when
 
-- A new stable release makes the dialog appear once per session; an equal, lower, `draft` or `prerelease` release does not.
+- A new release of the person's channel makes the dialog appear once per session; an equal, lower, `draft`, other-channel or inconsistent release does not.
 - Postpone suppresses the notice for 24 hours for that version.
-- Download now with an invalid checksum or signature does not run the installer.
-- Regression tests cover version comparison, release filtering and refusal of an unverified installer.
-- The dialog is validated at the twelve viewport classes in the light and dark themes ([DESIGN-SYSTEM.md](DESIGN-SYSTEM.md#the-twelve-viewport-classes)).
+- Download now with an invalid manifest signature, a tampered manifest, a tampered installer, a downgrade or a missing intermediate version does not run the installer.
+- Tests cover version comparison with betas, channel filtering, and refusal of every unverified case.
+- The dialog and the Atualizações card are validated at the twelve viewport classes in the light and dark themes ([DESIGN-SYSTEM.md](DESIGN-SYSTEM.md#the-twelve-viewport-classes)).
 
 ### Relation to Stage 21
 
-Roadmap Stage 21 (automatic updates and release channels) remains responsible for stable/beta channels, differential updates, rollback and signed manifests. This feature is the first step: notice and consented manual installation.
+Roadmap Stage 21 (automatic updates and release channels) is **Partial**: channels, the signed manifest, rollback guidance, sanitized release notes, the SBOM, provenance and the compromised-release response plan exist in the repository. Differential updates are deliberately not implemented ([BEST_PRACTICES.md](BEST_PRACTICES.md#release-manifest)), and the release key and first published release depend on the maintainer.
 
 ## MVP migration order, feature order and Definition of Done
 
@@ -1624,8 +1646,8 @@ Product-level items that need a decision. Onboarding decisions 1–10 and Dashbo
 2. ~~**Onboarding persistence model.**~~ **Resolved:** `mvp_onboarding` chose `OnboardingSession` + `OnboardingAnswer`. Answers hold only the interface draft; consolidated financial data goes to the typed domain tables. `FinancialBaseline` remains a Planned candidate.
 3. ~~**Pix entity name.**~~ **Resolved:** `PixIdentifier` (L-6).
 4. ~~**Covered period of `ImportBatch`.**~~ **Resolved:** L-2; G-3 and `GET /api/dashboard/cash-flow` are Current.
-5. **Balance origin:** L-3 (partially resolved through `importBatchId`).
-6. **Multi-currency:** onboarding decision 8. The verdict and projection now agree on the BRL reference currency and state the accounts left out (L-4); spending aggregates still sum every currency.
+5. **Balance origin:** resolved through `BalanceSnapshot.source` (L-3); confidence of a typed balance stays Open.
+6. **Multi-currency:** onboarding decision 8. The verdict, the projection and the spending aggregates (I-2, I-3, G-2, G-3) use the BRL reference currency and state the accounts left out (L-4). Budget, survival mode and the measured surplus of goals read the same reference-currency rows (`loadTransactions` in `src/server/planning-queries.ts`), and the budget and survival screens state the accounts left out (`tests/regression/planning-mixes-currencies.test.mjs`). Converting currencies is not designed.
 7. **Default Dashboard period:** calendar month today (Dashboard decision 4).
 8. **Cloud-track operational state:** Worker publication and remote D1 migration status were reported in the original plan but cannot be verified from the repository.
 9. ~~**Import formats in onboarding copy.**~~ **Resolved:** Feature 4, the implemented onboarding step and [ROADMAP.md](ROADMAP.md) MVP 4 all use CSV and OFX.

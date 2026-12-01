@@ -327,7 +327,7 @@ export function GoalsPage() {
 
   if (!payload.hasProfile) {
     return (
-      <EmptyState art="perfil-vazio" title="Primeiro acesso não concluído" text="As metas ficam no seu perfil local. Conclua o primeiro acesso para criar a primeira.">
+      <EmptyState art="perfil-vazio" title="Primeiro acesso não concluído" text="As metas ficam no perfil deste computador. Conclua o primeiro acesso para criar a primeira.">
         <Link className="btn btn-primary" href="/onboarding">
           Concluir primeiro acesso
         </Link>
@@ -604,7 +604,7 @@ export function GoalDetailPage({ goalId }: { goalId: string }) {
   const { payload } = state;
   if (!payload.hasProfile) {
     return (
-      <EmptyState art="perfil-vazio" title="Primeiro acesso não concluído" text="As metas ficam no seu perfil local.">
+      <EmptyState art="perfil-vazio" title="Primeiro acesso não concluído" text="As metas ficam no perfil deste computador.">
         <Link className="btn btn-primary" href="/onboarding">
           Concluir primeiro acesso
         </Link>

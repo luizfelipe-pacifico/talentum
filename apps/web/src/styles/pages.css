@@ -62,6 +62,24 @@
   box-shadow: inset 0 -2px 0 var(--lp-amber-strong); /* taste-skill-ignore: marcador da página atual, não sombra */
 }
 
+/* O cabeçalho das páginas internas é ébano (lp.css, "Topo escuro"): a
+   navegação usa as tintas claras do topo da página inicial, não as da página.
+   O painel do menu do telefone abre sobre superfície clara e mantém as escuras;
+   o botão Menu já tem a própria tinta clara (.lp-shell-menu summary, abaixo). */
+.lp-root .lp-header .lp-shell-nav a {
+  color: #cfc9c0;
+}
+
+.lp-root .lp-header .lp-shell-nav a:hover {
+  color: #fffdf8;
+  background: rgb(241 236 227 / 10%);
+}
+
+.lp-root .lp-header .lp-shell-nav a[aria-current='page'] {
+  color: #fffdf8;
+  box-shadow: inset 0 -2px 0 var(--lp-amber); /* taste-skill-ignore: marcador da página atual, não sombra */
+}
+
 .lp-shell-menu {
   display: none;
   margin-left: auto;
@@ -626,6 +644,14 @@
 .lp-root .lp-tabs {
   display: flex;
   gap: 4px;
+  /* Abas roláveis numa linha (Material, scrollable tabs): no telefone o rótulo não quebra em duas linhas. */
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.lp-root .lp-tabs a {
+  white-space: nowrap;
+  flex: none;
 }
 
 .lp-root .lp-tabs a {
@@ -873,6 +899,136 @@
   background: var(--lp-bg);
   border-radius: var(--lp-radius-md);
   color: var(--lp-ink2);
+}
+
+/* ── Decisões da moderação e pedidos de revisão ──────────────── */
+
+.lp-decision {
+  scroll-margin-top: 96px;
+}
+
+/* Decisão de destino (#decisao-…, depois de enviar o pedido): um passo de tom. */
+.lp-decision:target {
+  background: color-mix(in srgb, var(--lp-amber) 8%, var(--lp-surface));
+}
+
+.lp-decision-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.lp-root .lp-decision-title {
+  font-family: var(--lp-display);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+  text-wrap: balance;
+}
+
+.lp-decision-content-title {
+  font-weight: 600;
+}
+
+/* Regra, motivo e pedido: rótulo curto à esquerda e valor ao lado; empilha no telefone. */
+.lp-root .lp-decision-facts {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+  line-height: 23px;
+}
+
+.lp-decision-facts > div {
+  display: grid;
+  grid-template-columns: 9.5rem minmax(0, 1fr);
+  gap: 2px 16px;
+}
+
+.lp-decision-facts dt {
+  font-weight: 600;
+  color: var(--lp-ink2);
+}
+
+.lp-decision-facts dd {
+  margin: 0;
+  color: var(--lp-ink);
+}
+
+.lp-root .lp-decision-facts a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.lp-root .lp-appeal-state {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 15px;
+  line-height: 23px;
+}
+
+.lp-appeal-state i {
+  margin-top: 3px;
+  flex: none;
+  color: var(--lp-ink2);
+}
+
+.lp-appeal-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: var(--lp-radius-md);
+  background: var(--lp-bg);
+}
+
+.lp-appeal-result-ok {
+  background: var(--lp-ok-s);
+}
+
+.lp-appeal-result-ok .lp-appeal-state i {
+  color: var(--lp-ok);
+}
+
+.lp-root .lp-decision .lp-callout,
+.lp-root .lp-post .lp-callout {
+  margin-top: 0;
+}
+
+.lp-root .lp-notice a,
+.lp-root .lp-callout a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.lp-root select.lp-input {
+  cursor: pointer;
+}
+
+/* Regras da comunidade: cada regra é uma subseção com âncora própria. */
+.lp-legal-page h3 {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 700;
+  margin: 22px 0 6px;
+  scroll-margin-top: 96px;
+}
+
+.lp-legal-page h2 {
+  scroll-margin-top: 96px;
+}
+
+.lp-legal-page h3:target {
+  color: var(--lp-amber-text);
+}
+
+@media (max-width: 559px) {
+  .lp-decision-facts > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .lp-root .lp-empty {

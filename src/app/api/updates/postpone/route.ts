@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { db } from '@/server/db';
 import { fail, guardWithProfile, isDenied, ok, readJson } from '@/server/http';
-import { parseSemver, POSTPONE_MS, POSTPONE_PREFERENCE_KEY } from '@/server/updates';
+import { parseReleaseVersion, POSTPONE_MS, POSTPONE_PREFERENCE_KEY } from '@/server/updates';
 
 /* Adiar o aviso de nova versão por 24 horas, para aquela versão.
 
@@ -9,7 +9,7 @@ import { parseSemver, POSTPONE_MS, POSTPONE_PREFERENCE_KEY } from '@/server/upda
    pedido só renova o prazo (upsert): é idempotente. Uma versão mais nova que a
    adiada volta a aparecer, porque o adiamento vale para uma versão só. */
 
-const schema = z.object({ version: z.string().max(32).refine((value) => parseSemver(value) !== null) }).strict();
+const schema = z.object({ version: z.string().max(32).refine((value) => parseReleaseVersion(value) !== null) }).strict();
 
 export async function POST(request: Request) {
   const guarded = await guardWithProfile(request);

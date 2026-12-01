@@ -20,7 +20,7 @@ import { db, VaultLockedError } from '@/server/db';
 import { databaseKeyHex } from '@/server/vault/database';
 import { currentDek } from '@/server/vault/session';
 import { databasePath } from '@/server/vault/vault-file';
-import { localKeyPath } from '@/server/local-key';
+import { exportDeviceKey, localKeyPath, wrapDeviceKey } from '@/server/local-key';
 import { backupDirectory, isRestorePointId } from '@/server/backup/paths';
 import {
   applyRetention,
@@ -50,6 +50,16 @@ export function exclusive<T>(task: () => Promise<T>): Promise<T> {
 }
 
 /** Chave do banco em uso, derivada da DEK do cofre desbloqueado. */
+function wrapWithCurrentDek(raw: Buffer): Buffer {
+  const dek = currentDek();
+  if (!dek) throw new VaultLockedError();
+  try {
+    return wrapDeviceKey(raw, dek);
+  } finally {
+    dek.fill(0);
+  }
+}
+
 function databaseKey(): string {
   const dek = currentDek();
   if (!dek) throw new VaultLockedError();
@@ -216,9 +226,11 @@ async function snapshotToMemory() {
   }
 }
 
+/* O arquivo da chave é embrulhado pela DEK deste cofre; o backup leva a chave
+   crua dentro do conteúdo cifrado com a senha, para restaurar em outro cofre. */
 async function readDeviceKey(): Promise<Buffer | null> {
   try {
-    return await readFile(localKeyPath());
+    return await exportDeviceKey();
   } catch {
     return null;
   }
@@ -256,7 +268,8 @@ export function scheduleEncryptedRestore(profileId: string | null, file: Buffer,
     try {
       // A cópia do arquivo chega cifrada com a chave dela; no disco, continua cifrada.
       await writeFile(incoming, content.database, { mode: 0o600 });
-      if (content.key) await writeFile(incomingKey, content.key, { mode: 0o600 });
+      // A chave do dispositivo vem crua no backup; no disco, só embrulhada pela DEK deste cofre.
+      if (content.key) await writeFile(incomingKey, wrapWithCurrentDek(content.key), { mode: 0o600 });
       const fileKey = content.databaseKey.toString('hex');
       const inspected = await inspectDatabaseFile(incoming, fileKey);
       if (!inspected.integrityOk || inspected.migrations.at(-1) !== content.schemaVersion) throw new RestorePointError('INTEGRITY_FAILED');

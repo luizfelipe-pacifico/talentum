@@ -1,5 +1,5 @@
 import { db } from '@/server/db';
-import { fail, guardWithProfile, isDenied, ok, readJson } from '@/server/http';
+import { fail, guardWithProfile, isDenied, ok, prismaFailure, readJson } from '@/server/http';
 import { findStatement, isUniqueViolation, itemCreateSchema } from '@/server/card-store';
 
 /* Item de fatura digitado: compra, parcela, estorno ou tarifa.
@@ -54,6 +54,6 @@ export async function POST(request: Request, context: Context) {
       });
       if (winner) return ok({ item: winner, replayed: true });
     }
-    return fail('STATEMENT_ITEM_FAILED', 'O item não pôde ser gravado.', 500);
+    return prismaFailure(error, { notFound: { code: 'STATEMENT_NOT_FOUND', message: 'A fatura informada não existe.' } });
   }
 }

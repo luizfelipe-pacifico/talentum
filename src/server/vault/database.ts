@@ -17,7 +17,7 @@ import { PrismaClient } from '@prisma/client';
 import { copyDatabase, isPlaintextSqlite, SIDE_FILES } from '../backup/libsql-file.ts';
 import { backupDirectory } from '../backup/paths.ts';
 import { encryptLegacyBackups, type OpenPaths, prepareEncryptedDatabase as prepareOnOpen } from '../backup/startup.ts';
-import { localKeyPath } from '../local-key.ts';
+import { localKeyPath, upgradeDeviceKeyFile } from '../local-key.ts';
 import { subkey } from './crypto.ts';
 import { readMigrations } from './migrations.ts';
 import { onLock } from './session.ts';
@@ -82,7 +82,8 @@ export function openPaths(path = databasePath()): OpenPaths {
  * Abre o banco cifrado e instala o Prisma. Antes, com a chave em memória e
  * nenhuma conexão aberta: aplica a restauração agendada, cria o ponto
  * `pre_migration` quando há migration pendente e aplica as migrations
- * (src/server/backup/startup.ts).
+ * (src/server/backup/startup.ts). Por fim embrulha com a DEK a chave do
+ * dispositivo que ainda estiver em claro (src/server/local-key.ts).
  */
 export async function openDatabase(dek: Buffer, path = databasePath()): Promise<void> {
   if (state.current) {
@@ -92,6 +93,8 @@ export async function openDatabase(dek: Buffer, path = databasePath()): Promise<
   }
   const migrations = await readMigrations();
   await prepareOnOpen(openPaths(path), databaseKeyHex(dek), migrations);
+  // Depois da restauração agendada, que pode ter trazido uma chave em claro de um ponto antigo.
+  await upgradeDeviceKeyFile(dek, localKeyPath());
   const adapter = new PrismaLibSQL({ url: `file:${path}`, encryptionKey: databaseKeyHex(dek), intMode: 'bigint' }, { timestampFormat: 'unixepoch-ms' });
   const prisma = new PrismaClient({ adapter });
   await prisma.$connect();

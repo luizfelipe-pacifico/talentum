@@ -38,7 +38,24 @@ export type CardBase = {
   nextCycle: { periodStart: string; closingDate: string; dueDate: string; closingIsEstimated: boolean };
 };
 
-export type CardListRow = CardBase & { statementCount: number; openStatement: StatementSummary | null };
+/**
+ * Limite disponível estimado: limite menos o que falta pagar das faturas em
+ * aberto e menos as parcelas futuras projetadas. `availableCents` fica negativo
+ * quando o uso estimado passa do limite.
+ */
+export type AvailableLimit = {
+  limitCents: string;
+  usedCents: string;
+  openStatementsCents: string;
+  projectedCents: string;
+  availableCents: string;
+};
+
+export type CardListRow = CardBase & {
+  statementCount: number;
+  openStatement: StatementSummary | null;
+  availableLimit: AvailableLimit | null;
+};
 
 export type BenefitRow = {
   id: string;
@@ -48,6 +65,10 @@ export type BenefitRow = {
   expiringBalance: string | null;
   expiresOn: string | null;
   daysUntilExpiry: number | null;
+  /** Cashback: `rate` em centésimos de ponto percentual. Pontos e milhas: milésimos por unidade de moeda. */
+  earnRule: { rate: number; currency: 'BRL' | 'USD' | null; usdRateCents: string | null } | null;
+  /** Estimativa da fatura base; `amount` nulo quando a regra em dólar não tem cotação. */
+  estimate: { amount: string | null; spendCents: string; basisDueDate: string; basisStatus: StatementSummary['status'] } | null;
 };
 
 export type FeeWaiverProgress = {
@@ -61,10 +82,23 @@ export type FeeWaiverProgress = {
 };
 
 /** No detalhe, `feeWaiver` traz o termômetro calculado pelo backend. */
+export type ProjectedMonth = { dueDate: string; amountCents: string; count: number };
+
+export type ProjectedInstalment = {
+  description: string;
+  amountCents: string;
+  installmentNumber: number;
+  installmentCount: number;
+  dueDate: string;
+};
+
 export type CardDetailPayload = Omit<CardBase, 'feeWaiver'> & {
   statements: StatementSummary[];
   benefits: BenefitRow[];
   feeWaiver: FeeWaiverProgress | null;
+  availableLimit: AvailableLimit | null;
+  projectedMonths: ProjectedMonth[];
+  projectedInstalments: ProjectedInstalment[];
 };
 
 export type PaymentCandidate = {
@@ -216,6 +250,28 @@ export function toCents(raw: string): string | null {
   const cents = `${units}${fraction.padEnd(2, '0')}`;
   if (!/^\d{1,15}$/.test(cents)) return null;
   return BigInt(cents).toString();
+}
+
+/**
+ * Número decimal digitado ("1,5", "2.25") em inteiro escalado por 10^casas, sem
+ * ponto flutuante: `toScaled('1,5', 2)` é 150. `null` quando inválido ou com
+ * mais casas do que o permitido.
+ */
+export function toScaled(raw: string, decimals: number): number | null {
+  const cleaned = raw.trim().replace(/\s/g, '').replace(',', '.');
+  const match = cleaned.match(/^(\d{1,6})(?:\.(\d+))?$/);
+  if (!match) return null;
+  const fraction = match[2] ?? '';
+  if (fraction.length > decimals) return null;
+  const value = Number(match[1]) * 10 ** decimals + Number(fraction.padEnd(decimals, '0') || '0');
+  return Number.isSafeInteger(value) ? value : null;
+}
+
+/** Inteiro escalado de volta para texto pt-BR: `fromScaled(150, 2)` é "1,5". */
+export function fromScaled(value: number, decimals: number): string {
+  const whole = Math.floor(value / 10 ** decimals);
+  const fraction = `${value % 10 ** decimals}`.padStart(decimals, '0').replace(/0+$/, '');
+  return fraction ? `${whole},${fraction}` : `${whole}`;
 }
 
 /** Inteiro positivo digitado (pontos e milhas), aceitando separador de milhar. */

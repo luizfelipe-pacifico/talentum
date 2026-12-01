@@ -14,6 +14,9 @@ const keyDir = await mkdtemp(join(tmpdir(), 'talentum-pix-'));
 process.env.TALENTUM_LOCAL_KEY_FILE = join(keyDir, 'teste.key');
 
 const { localKeyPath, deriveKey } = await import('../src/server/local-key.ts');
+// A chave do dispositivo só abre com o cofre desbloqueado (embrulhada pela DEK, docs/SECURITY.md item 28).
+const session = await import('../src/server/vault/session.ts');
+session.unlockWith((await import('node:crypto')).randomBytes(32), 10);
 const {
   normalizePixKey,
   maskPixKey,
@@ -26,6 +29,7 @@ const {
 } = await import('../src/server/pix.ts');
 
 test.after(async () => {
+  await session.resetVaultRuntime();
   await rm(keyDir, { recursive: true, force: true });
 });
 

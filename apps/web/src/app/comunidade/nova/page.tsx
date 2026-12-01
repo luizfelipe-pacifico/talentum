@@ -40,7 +40,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ a
           </label>
           <p className="lp-callout lp-callout-warn">
             <Icon name="bi-eye-slash" />
-            <span>A sugestão fica pública com o seu nome público. Não inclua valores, extratos, documentos nem dados de outras pessoas.</span>
+            <span>
+              A sugestão fica pública com o seu nome público. Não inclua valores, extratos, documentos nem dados de outras
+              pessoas. <a href="/comunidade/regras">Ler as regras da comunidade</a>
+            </span>
           </p>
           <FormChallenge siteKey={turnstileSiteKey()} action="community" />
           <SubmitButton pendingLabel="Publicando sugestão">Publicar sugestão</SubmitButton>

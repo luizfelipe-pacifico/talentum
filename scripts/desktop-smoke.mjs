@@ -9,12 +9,18 @@
    abre o pacote de verdade, em `release/`, com dados num diretório temporário,
    nunca no perfil de quem roda:
 
-   1. backend: o servidor empacotado, iniciado pelo próprio binário do Electron
-      como o processo principal faz, responde à saúde, recusa código de ação sem
-      o segredo de bootstrap, cria o cofre, grava o banco cifrado, cria perfil e
-      conta, inspeciona um PDF sintético na thread isolada, bloqueia e desbloqueia;
-   2. aplicativo: o executável abre a janela, sobe o backend numa porta do
-      loopback e serve a tela inicial; depois é encerrado.
+   1. pacote: os fusíveis gravados no binário batem com `build.electronFuses`
+      (`runAsNode` desligado) e o app vem num app.asar;
+   2. backend: o servidor do pacote, num processo utilitário do Electron como o
+      processo principal faz (scripts/desktop-smoke-host.cjs, com o Electron do
+      repositório, porque o app empacotado não entrega o segredo de bootstrap a
+      ninguém), responde à saúde, recusa código de ação sem o segredo, cria o
+      cofre, grava o banco cifrado, cria perfil e conta, inspeciona um PDF
+      sintético na thread isolada, bloqueia e desbloqueia;
+   3. aplicativo: o executável abre a janela, sobe o backend num processo
+      utilitário numa porta do loopback, recusa código de ação sem o segredo e
+      serve a tela inicial; no Linux, o segredo não aparece no ambiente do
+      processo do backend; depois é encerrado.
 
    Toda senha e todo extrato aqui são sintéticos. Com SMOKE_SCREENSHOT=<arquivo>
    (macOS e Windows) guarda uma captura da tela com a janela aberta. */
@@ -22,11 +28,13 @@
 import { spawn, execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, open, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readdir, readFile, realpath, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { buildPdf, tableLines } from '../tests/helpers/synthetic-pdf.mjs';
 
 const run = promisify(execFile);
@@ -43,21 +51,70 @@ const PASSWORD = 'cofre sintetico do teste de fumaca';
 function locatePackage() {
   if (process.platform === 'win32') {
     const dir = existsSync(path.join(release, 'Talentum.exe')) ? release : path.join(release, 'win-unpacked');
-    return { exe: path.join(dir, 'Talentum.exe'), resources: path.join(dir, 'resources') };
+    const exe = path.join(dir, 'Talentum.exe');
+    return { exe, fuseBinary: exe, resources: path.join(dir, 'resources') };
   }
   if (process.platform === 'darwin') {
     // O electron-builder usa `mac` para x64 e `mac-arm64` para Apple silicon.
     for (const name of ['.', 'mac-arm64', 'mac', 'mac-universal']) {
       const app = path.join(release, name, 'Talentum.app');
       if (existsSync(app)) {
-        return { exe: path.join(app, 'Contents', 'MacOS', 'Talentum'), resources: path.join(app, 'Contents', 'Resources') };
+        return {
+          exe: path.join(app, 'Contents', 'MacOS', 'Talentum'),
+          // No macOS os fusíveis ficam no framework do Electron, não no executável.
+          fuseBinary: path.join(app, 'Contents', 'Frameworks', 'Electron Framework.framework', 'Electron Framework'),
+          resources: path.join(app, 'Contents', 'Resources'),
+        };
       }
     }
     throw new Error(`nenhum Talentum.app em ${release}`);
   }
   // `release/linux-unpacked` do build, /opt/Talentum do .deb ou o squashfs-root do AppImage.
   const dir = existsSync(path.join(release, 'talentum')) ? release : path.join(release, 'linux-unpacked');
-  return { exe: path.join(dir, 'talentum'), resources: path.join(dir, 'resources') };
+  const exe = path.join(dir, 'talentum');
+  return { exe, fuseBinary: exe, resources: path.join(dir, 'resources') };
+}
+
+/* Ordem dos fusíveis na versão 1 do formato (@electron/fuses, FuseV1Options). */
+const FUSE_ORDER = [
+  'runAsNode',
+  'enableCookieEncryption',
+  'enableNodeOptionsEnvironmentVariable',
+  'enableNodeCliInspectArguments',
+  'enableEmbeddedAsarIntegrityValidation',
+  'onlyLoadAppFromAsar',
+  'loadBrowserProcessSpecificV8Snapshot',
+  'grantFileProtocolExtraPrivileges',
+];
+const FUSE_SENTINEL = Buffer.from('dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX', 'ascii');
+
+/** Fusíveis gravados no binário: depois do sentinela vêm versão, quantidade e um byte '0'/'1' por fusível. */
+async function readFuses(file) {
+  const binary = await readFile(file);
+  const at = binary.indexOf(FUSE_SENTINEL);
+  if (at === -1) throw new Error('sentinela dos fusíveis não encontrado no binário');
+  const version = binary[at + FUSE_SENTINEL.length];
+  const count = binary[at + FUSE_SENTINEL.length + 1];
+  if (version !== 1) throw new Error(`formato de fusíveis desconhecido: ${version}`);
+  const fuses = {};
+  for (let index = 0; index < Math.min(count, FUSE_ORDER.length); index += 1) {
+    const value = String.fromCharCode(binary[at + FUSE_SENTINEL.length + 2 + index]);
+    fuses[FUSE_ORDER[index]] = value === '1' ? true : value === '0' ? false : null;
+  }
+  return fuses;
+}
+
+async function smokePackage(pkg) {
+  console.log('Pacote');
+  const { build } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  const fuses = await readFuses(pkg.fuseBinary);
+  expect(fuses.runAsNode === false, 'o fusível runAsNode está desligado: o executável não roda como Node');
+  for (const [name, wanted] of Object.entries(build.electronFuses)) {
+    expect(fuses[name] === wanted, `fusível ${name} = ${wanted}`);
+  }
+  expect(existsSync(path.join(pkg.resources, 'app.asar')) && !existsSync(path.join(pkg.resources, 'app')), 'o app vem num app.asar, sem pasta app/ solta');
+  expect(existsSync(path.join(pkg.resources, 'standalone', 'talentum-backend-entry.cjs')), 'a entrada do processo utilitário está no standalone');
+  expect(existsSync(path.join(pkg.resources, 'migrations', 'migration_lock.toml')), 'as migrations estão nos recursos');
 }
 
 function freePort() {
@@ -122,32 +179,50 @@ function client(base, bootstrap) {
   };
 }
 
+/** Electron do repositório (devDependency), a mesma versão que o electron-builder empacota. */
+function repositoryElectron() {
+  return createRequire(import.meta.url)('electron');
+}
+
 async function smokeBackend(pkg, dataDir) {
   console.log('Backend empacotado');
   await mkdir(dataDir, { recursive: true });
   const port = await freePort();
   const bootstrap = randomBytes(32).toString('base64url');
   const databasePath = path.join(dataDir, 'talentum-local.db');
-  const standalone = path.join(pkg.resources, 'standalone');
-  // Mesmo ambiente que electron/main.cjs monta em startPackagedBackend().
-  const server = spawn(pkg.exe, [path.join(standalone, 'server.js')], {
-    cwd: standalone,
-    env: {
-      ...process.env,
-      ELECTRON_RUN_AS_NODE: '1',
-      NODE_ENV: 'production',
-      HOSTNAME: '127.0.0.1',
-      PORT: String(port),
-      DATABASE_URL: `file:${databasePath.replaceAll('\\', '/')}`,
-      TALENTUM_LOCAL_BOOTSTRAP_SECRET: bootstrap,
-      TALENTUM_MIGRATIONS_DIR: path.join(pkg.resources, 'app', 'prisma', 'migrations'),
+  const home = path.join(dataDir, 'home');
+  await mkdir(home, { recursive: true });
+  const host = fileURLToPath(new URL('./desktop-smoke-host.cjs', import.meta.url));
+  /* Sem janela e sem conteúdo web: no Linux o hospedeiro roda sem tela
+     (`--ozone-platform=headless`) e sem o sandbox do Chromium, que o Ubuntu
+     24.04 recusa para o Electron do node_modules (o pacote instalado tem o
+     próprio chrome-sandbox). Dados do hospedeiro no diretório temporário. */
+  const server = spawn(
+    repositoryElectron(),
+    [...(process.platform === 'linux' ? ['--ozone-platform=headless', '--no-sandbox'] : []), `--user-data-dir=${path.join(dataDir, 'host')}`, host],
+    {
+      env: {
+        ...process.env,
+        ...(process.platform === 'linux' ? { HOME: home, XDG_CONFIG_HOME: path.join(home, '.config') } : {}),
+        SMOKE_RESOURCES: pkg.resources,
+        SMOKE_DATA_DIR: dataDir,
+        SMOKE_PORT: String(port),
+        SMOKE_BOOTSTRAP: bootstrap,
+      },
+      stdio: ['ignore', 'inherit', 'inherit'],
     },
-    stdio: ['ignore', 'inherit', 'inherit'],
+  );
+  let exited = null;
+  server.once('exit', (code, signal) => {
+    exited = { code, signal };
   });
   const base = `http://127.0.0.1:${port}`;
   try {
-    await waitFor(() => healthy(base), 'o backend empacotado não respondeu à saúde');
-    expect(true, 'o servidor sobe com o Node do Electron e responde à saúde');
+    await waitFor(async () => {
+      if (exited) throw new Error(`o backend empacotado encerrou ao abrir (${JSON.stringify(exited)})`);
+      return healthy(base);
+    }, 'o backend empacotado não respondeu à saúde');
+    expect(true, 'o servidor sobe num processo utilitário do Electron e responde à saúde');
 
     const denied = await fetch(`${base}/api/action-codes`, {
       method: 'POST',
@@ -198,7 +273,7 @@ async function smokeBackend(pkg, dataDir) {
     const unlocked = await call('POST', '/api/vault/unlock', { json: { password: PASSWORD } });
     expect(unlocked.status === 200, `o cofre desbloqueia com a senha (status ${unlocked.status})`);
   } finally {
-    server.kill();
+    await stopApp(server);
   }
 }
 
@@ -243,6 +318,23 @@ async function listeningPorts(rootPid) {
   }
   const { stdout } = await lsof(['-nP', '-a', '-p', [...tree].join(','), '-iTCP@127.0.0.1', '-sTCP:LISTEN', '-Fn']);
   return [...stdout.matchAll(/^n127\.0\.0\.1:(\d+)$/gm)].map((match) => Number(match[1]));
+}
+
+/** Linux: o processo dono da porta é do pacote, sem ELECTRON_RUN_AS_NODE, e o ambiente inicial dele não tem o segredo. */
+async function inspectLinuxBackend(pkg, base) {
+  const port = new URL(base).port;
+  const { stdout } = await run('ss', ['-Hltnp']).catch((error) => ({ stdout: String(error.stdout ?? '') }));
+  const line = stdout.split('\n').find((entry) => entry.includes(`127.0.0.1:${port} `));
+  const pid = Number(line?.match(/pid=(\d+)/)?.[1]);
+  expect(Number.isInteger(pid) && pid > 0, `o processo do backend foi encontrado (pid ${pid})`);
+  /* O Next troca o título do processo (`next-server`), o que apaga o
+     `--type=utility` de /proc/<pid>/cmdline; o executável e o ambiente
+     inicial continuam valendo. */
+  expect((await realpath(`/proc/${pid}/exe`)) === (await realpath(pkg.exe)), 'o backend roda no executável do pacote');
+  const environment = (await readFile(`/proc/${pid}/environ`, 'utf8')).split('\0');
+  expect(!environment.some((entry) => entry.startsWith('TALENTUM_LOCAL_BOOTSTRAP_SECRET=')), 'o segredo de bootstrap não aparece em /proc/<pid>/environ');
+  expect(!environment.some((entry) => entry.startsWith('ELECTRON_RUN_AS_NODE=')), 'sem ELECTRON_RUN_AS_NODE no backend');
+  expect(!environment.some((entry) => entry.startsWith('TALENTUM_VAULT_FILE=')), 'uma variável plantada no ambiente do app não chega ao backend');
 }
 
 async function screenshot(file) {
@@ -293,7 +385,13 @@ async function smokeApp(pkg, dataDir) {
        vai para o diretório temporário; no macOS o HOME fica o real, porque o
        Chromium guarda a chave dos cookies cifrados no Keychain da sessão, e sem
        ele o macOS abre o diálogo "Keychain Not Found" e o app espera. */
-    env: { ...process.env, ...(process.platform === 'linux' ? { HOME: home, XDG_CONFIG_HOME: path.join(home, '.config') } : {}), ELECTRON_ENABLE_LOGGING: '1' },
+    env: {
+      ...process.env,
+      ...(process.platform === 'linux' ? { HOME: home, XDG_CONFIG_HOME: path.join(home, '.config') } : {}),
+      ELECTRON_ENABLE_LOGGING: '1',
+      // Variável plantada: o backend recebe só o ambiente que usa, então ela não pode chegar lá.
+      TALENTUM_VAULT_FILE: path.join(dataDir, 'cofre-plantado.vault'),
+    },
     stdio: ['ignore', 'inherit', 'inherit'],
   });
   let exited = null;
@@ -312,6 +410,13 @@ async function smokeApp(pkg, dataDir) {
       throw error;
     });
     expect(true, 'o executável abre e sobe o backend no loopback');
+    const denied = await fetch(`${base}/api/action-codes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ method: 'GET', path: '/api/vault/status' }),
+    });
+    expect(denied.status === 403 && (await denied.json().catch(() => null))?.error?.code === 'BOOTSTRAP_DENIED', 'o backend do app recebeu o segredo por mensagem e recusa quem não o tem (403)');
+    if (process.platform === 'linux') await inspectLinuxBackend(pkg, base);
     const page = await fetch(`${base}/`);
     const html = await page.text();
     expect(page.ok && /<html/i.test(html), `a tela inicial é servida (status ${page.status})`);
@@ -330,6 +435,7 @@ const pkg = locatePackage();
 if (!existsSync(pkg.exe)) throw new Error(`pacote não encontrado: ${pkg.exe}. Rode pnpm desktop:build:<sistema> antes.`);
 const dataDir = await mkdtemp(path.join(tmpdir(), 'talentum-smoke-'));
 try {
+  await smokePackage(pkg);
   await smokeBackend(pkg, path.join(dataDir, 'backend'));
   await smokeApp(pkg, path.join(dataDir, 'app'));
   console.log('Teste de fumaça do pacote passou.');

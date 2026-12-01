@@ -1,17 +1,19 @@
 name: Desktop
 
-# Gera os instaladores em cada sistema e abre o pacote antes de guardá-lo
-# (docs/BEST_PRACTICES.md, "Desktop packages"). Sem os certificados no
-# repositório, os artefatos saem sem assinatura e servem só para teste.
+# Gera os instaladores de teste em cada sistema e abre o pacote antes de
+# guardá-lo (docs/BEST_PRACTICES.md, "Desktop packages"). Sem assinatura: os
+# artefatos servem para teste. O workflow `Release` reaproveita estes jobs por
+# `workflow_call` em vez de repetir a matriz (docs/BEST_PRACTICES.md, "Releases").
 
 on:
   workflow_dispatch:
+  workflow_call:
   pull_request:
     paths:
       - electron/**
       - packaging/**
       - prisma/**
-      - scripts/desktop-*.mjs
+      - scripts/desktop-*
       - next.config.ts
       - package.json
       - pnpm-lock.yaml
@@ -22,7 +24,7 @@ on:
       - electron/**
       - packaging/**
       - prisma/**
-      - scripts/desktop-*.mjs
+      - scripts/desktop-*
       - next.config.ts
       - package.json
       - pnpm-lock.yaml
@@ -31,8 +33,10 @@ on:
 permissions:
   contents: read
 
+# Chamado pelo `Release`, `github.workflow` é o nome de quem chama: o grupo fica
+# separado do Desktop de pull requests e de `main`, e diferente do grupo do Release.
 concurrency:
-  group: desktop-${{ github.ref }}
+  group: ${{ github.workflow }}-desktop-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

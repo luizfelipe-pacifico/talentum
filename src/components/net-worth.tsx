@@ -336,7 +336,7 @@ function AssetItem({ asset, onChanged }: { asset: AssetRow; onChanged: () => Pro
 
 function NoProfile() {
   return (
-    <EmptyState art="perfil-vazio" title="Primeiro acesso não concluído" text="O patrimônio fica no seu perfil local. Conclua o primeiro acesso para cadastrar seus bens.">
+    <EmptyState art="perfil-vazio" title="Primeiro acesso não concluído" text="O patrimônio fica no perfil deste computador. Conclua o primeiro acesso para cadastrar seus bens.">
       <Link className="btn btn-primary" href="/onboarding">
         Concluir primeiro acesso
       </Link>

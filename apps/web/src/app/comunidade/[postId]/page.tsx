@@ -81,6 +81,14 @@ export default async function Page({ params, searchParams }: Props) {
               {post.status === 'HIDDEN' ? <span className="lp-chip lp-chip-sm">Oculta pela moderação</span> : null}
             </p>
           </header>
+          {post.status === 'HIDDEN' && post.viewerIsAuthor && !viewerCanModerate ? (
+            <p className="lp-callout lp-callout-warn">
+              <Icon name="bi-eye-slash" />
+              <span>
+                A moderação ocultou esta sugestão. Só você a vê. <a href="/comunidade/revisoes">Ver o motivo e pedir revisão</a>
+              </span>
+            </p>
+          ) : null}
           <p className="lp-user-text lp-post-body">{post.body}</p>
 
           <div className="lp-post-actions" id="apoio">

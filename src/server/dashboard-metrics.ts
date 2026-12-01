@@ -70,6 +70,27 @@ export function splitByReferenceCurrency<T extends { currency: string }>(
   return { included, excludedCount: accounts.length - included.length };
 }
 
+/**
+ * Separa os lançamentos que entram nos agregados de gasto (I-2, I-3, G-2, G-3)
+ * dos que ficam de fora pela moeda da conta.
+ *
+ * Somar centavos de moedas diferentes sem cotação produz um número falso, então
+ * a regra é a mesma do saldo consolidado. `accountsInOtherCurrency` conta cada
+ * conta deixada de fora uma vez, para a tela dizer quantas são (L-4).
+ */
+export function splitTransactionsByReferenceCurrency<T extends { accountId: string; currency: string }>(
+  rows: readonly T[],
+  reference: string = REFERENCE_CURRENCY,
+): { included: T[]; accountsInOtherCurrency: number } {
+  const included: T[] = [];
+  const excluded = new Set<string>();
+  for (const row of rows) {
+    if (row.currency === reference) included.push(row);
+    else excluded.add(row.accountId);
+  }
+  return { included, accountsInOtherCurrency: excluded.size };
+}
+
 export type ConsolidatedBalance = {
   cents: bigint;
   /** Contas cujo saldo é conhecido e entrou na soma. */

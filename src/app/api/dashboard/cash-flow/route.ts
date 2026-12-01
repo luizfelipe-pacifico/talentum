@@ -1,7 +1,6 @@
-import { db } from '@/server/db';
 import { guardWithProfile, isDenied, ok } from '@/server/http';
 import { monthlyCashFlow } from '@/server/dashboard-metrics';
-import { loadCoverage, toTransactionInput, transactionSelect } from '@/server/dashboard-queries';
+import { loadCoverage, loadSpendingTransactions } from '@/server/dashboard-queries';
 
 /* Entradas e saídas por mês.
 
@@ -23,22 +22,20 @@ export async function GET(request: Request) {
   if (coverage.length === 0) {
     // Sem nenhum extrato com período conhecido não há mês que possa ser
     // afirmado. Devolver série vazia é diferente de devolver zeros.
-    return ok({ hasProfile: true, months: [], coverageRanges: 0 });
+    return ok({ hasProfile: true, months: [], coverageRanges: 0, accountsInOtherCurrency: 0 });
   }
 
   const earliest = coverage.reduce((min, range) => (range.start < min ? range.start : min), coverage[0].start);
   const latest = coverage.reduce((max, range) => (range.end > max ? range.end : max), coverage[0].end);
 
-  const rows = await db.transaction.findMany({
-    where: { profileId: guarded.profileId, occurredOn: { gte: earliest, lte: latest } },
-    select: transactionSelect,
-  });
-
-  const months = monthlyCashFlow(rows.map(toTransactionInput), coverage);
+  // Só a moeda de referência: entrada em dólar somada como real inventaria sobra (L-4).
+  const spending = await loadSpendingTransactions(guarded.profileId, { start: earliest, end: latest });
+  const months = monthlyCashFlow(spending.transactions, coverage);
 
   return ok({
     hasProfile: true,
     coverageRanges: coverage.length,
+    accountsInOtherCurrency: spending.accountsInOtherCurrency,
     months: months.map((month) => ({
       month: month.month,
       incomeCents: month.incomeCents.toString(),

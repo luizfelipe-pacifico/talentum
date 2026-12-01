@@ -176,6 +176,10 @@ model BalanceSnapshot {
   /// Lote que gravou este saldo, quando ele veio de uma importação. É o que
   /// permite desfazer a importação sem apagar um saldo informado à mão depois.
   importBatchId String?
+  /// Origem do saldo: `BANK_REPORTED` (lido de um extrato importado) ou
+  /// `USER_DECLARED` (digitado pela pessoa). Restrito por CHECK na migration
+  /// `balance_snapshot_origin`; nunca é escolhido pelo cliente.
+  source       String       @default("USER_DECLARED")
   createdAt    DateTime     @default(now())
   account      Account      @relation(fields: [accountId], references: [id], onDelete: Cascade)
   importBatch  ImportBatch? @relation(fields: [importBatchId], references: [id], onDelete: SetNull)
@@ -723,6 +727,8 @@ model CreditCard {
   /// statement (por fatura) | year (por ano civil)
   feeWaiverPeriod     String?
   isActive            Boolean         @default(true)
+  /// Chave gerada pelo formulário: reenviar o cadastro devolve o cartão já criado.
+  idempotencyKey      String?
   createdAt           DateTime        @default(now())
   updatedAt           DateTime        @updatedAt
   profile             LocalProfile    @relation(fields: [profileId], references: [id], onDelete: Cascade)
@@ -733,6 +739,7 @@ model CreditCard {
   obligations         ScheduledObligation[]
 
   @@unique([profileId, name])
+  @@unique([profileId, idempotencyKey])
   @@index([profileId, isActive])
   @@index([institutionId])
   @@index([paymentAccountId])
@@ -755,6 +762,8 @@ model CardStatement {
   isEstimated  Boolean                @default(false)
   /// open | paid | cancelled
   status       String                 @default("open")
+  /// Chave gerada pelo formulário: reenviar o cadastro devolve a fatura já criada.
+  idempotencyKey String?
   createdAt    DateTime               @default(now())
   updatedAt    DateTime               @updatedAt
   profile      LocalProfile           @relation(fields: [profileId], references: [id], onDelete: Cascade)
@@ -764,6 +773,7 @@ model CardStatement {
 
   /// Uma fatura por vencimento: repetir o cadastro não cria outra.
   @@unique([creditCardId, dueDate])
+  @@unique([profileId, idempotencyKey])
   @@index([profileId, status, dueDate])
 }
 
@@ -824,11 +834,23 @@ model CardBenefit {
   /// Parte do saldo que expira na próxima data de expiração.
   expiringBalance BigInt?
   expiresOn       DateTime?
+  /// Regra de acúmulo informada pela pessoa. Cashback: centésimos de ponto
+  /// percentual (150 = 1,5%). Pontos e milhas: milésimos de ponto por unidade
+  /// da moeda gasta (2200 = 2,2 pontos por real ou por dólar).
+  earnRate        Int?
+  /// Moeda da regra de pontos ou milhas: BRL | USD. Nulo no cashback.
+  earnCurrency    String?
+  /// Cotação usada para converter o gasto em dólar, em centavos de real por
+  /// dólar. Exigida quando a regra é por dólar; a estimativa a declara.
+  earnUsdRateCents BigInt?
+  /// Chave gerada pelo formulário: reenviar o cadastro devolve o programa já criado.
+  idempotencyKey  String?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   profile         LocalProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
   creditCard      CreditCard   @relation(fields: [creditCardId], references: [id], onDelete: Cascade)
 
   @@unique([creditCardId, kind, programName])
+  @@unique([profileId, idempotencyKey])
   @@index([profileId, expiresOn])
 }

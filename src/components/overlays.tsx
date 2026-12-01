@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useApp } from '@/components/app-state';
 import { AccountBalance } from '@/components/accounts';
 import { useAccounts } from '@/hooks/use-accounts';
 import { trapFocus } from '@/lib/focus-trap';
-import { StateArt, type StateArtName } from '@/components/state-art';
+import { StateArt } from '@/components/state-art';
 import { NotificationList } from '@/components/notifications';
 import { CashEntryDialog } from '@/components/cash-entry';
 
@@ -57,8 +57,11 @@ function AccountsDialog() {
     if (state.status === 'error') {
       return (
         <div className="callout callout-warn" role="alert">
-          <i className="bi bi-exclamation-triangle"/>
-          <p className="small">Não foi possível consultar as contas. Nenhum saldo é exibido sem resposta do backend.</p>
+          <i className="bi bi-exclamation-triangle" aria-hidden="true"/>
+          <div className="stack-sm">
+            <p className="small">Não foi possível consultar as contas. Nada foi alterado, e nenhum saldo aparece até a consulta responder.</p>
+            <button type="button" className="btn btn-sm btn-neutral" onClick={state.retry}>Tentar novamente</button>
+          </div>
         </div>
       );
     }
@@ -90,7 +93,7 @@ function AccountsDialog() {
   return <div className="overlay">
     <button type="button" className="overlay-scrim" aria-label="Fechar" onClick={app.close}/>
     <div ref={trapRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Contas" className="dialog dialog-md">
-      <div className="row-between"><div><h2 className="dialog-title">Contas</h2><p className="small muted">Saldos conhecidos, consultados no banco local.</p></div><button type="button" className="close-button" onClick={app.close} aria-label="Fechar"><i className="bi bi-x-lg"/></button></div>
+      <div className="row-between"><div><h2 className="dialog-title">Contas</h2><p className="small muted">Saldo informado de cada conta ativa.</p></div><button type="button" className="close-button" onClick={app.close} aria-label="Fechar"><i className="bi bi-x-lg"/></button></div>
       {body()}
       <div className="row-tight">
         <Link className="btn btn-primary" href="/contas" onClick={app.close}>Gerenciar contas</Link>
@@ -114,7 +117,7 @@ function ImportDialog() {
       <p className="muted">O assistente mostra a leitura do arquivo antes de gravar qualquer coisa: período coberto, lançamentos reconhecidos e linhas com problema.</p>
       <div className="callout callout-info"><i className="bi bi-shield-lock"/><p className="small">O extrato é lido no seu computador e não é enviado à nuvem. O conteúdo do arquivo não é armazenado.</p></div>
       <div className="row-tight">
-        <Link className="btn btn-primary" href="/extratos/importar" onClick={app.close}>Abrir o assistente</Link>
+        <Link className="btn btn-primary" href="/extratos/importar" onClick={app.close}>Abrir assistente de importação</Link>
         <button type="button" className="btn btn-neutral" onClick={app.close}>Fechar</button>
       </div>
     </div>
@@ -124,5 +127,5 @@ function ImportDialog() {
 function OnboardingDialog() {
   const app=useApp();
   const trapRef=useFocusTrap<HTMLDivElement>();
-  return <div className="overlay"><button type="button" className="overlay-scrim" aria-label="Fechar" onClick={app.close}/><div ref={trapRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Primeiro acesso" className="dialog dialog-lg"><h2 className="h-display-lg">Construa sua base financeira</h2><p className="muted">Nenhum valor é presumido. As etapas de contas, saldos e importação serão gravadas pelo backend local.</p><div className="callout callout-info"><i className="bi bi-hdd"/><p className="small">Seus dados financeiros permanecem no SQLite deste dispositivo.</p></div><div className="row-tight"><button type="button" className="btn btn-primary" onClick={app.openImport}>Selecionar primeiro extrato</button><button type="button" className="btn btn-neutral" onClick={app.close}>Fechar</button></div></div></div>;
+  return <div className="overlay"><button type="button" className="overlay-scrim" aria-label="Fechar" onClick={app.close}/><div ref={trapRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Primeiro acesso" className="dialog dialog-lg"><h2 className="h-display-lg">Construa sua base financeira</h2><p className="muted">Nenhum valor é presumido: o Talentum mostra só o que você informar ou importar.</p><div className="callout callout-info"><i className="bi bi-hdd" aria-hidden="true"/><p className="small">Seus dados financeiros ficam neste computador, cifrados com a sua senha.</p></div><div className="row-tight"><button type="button" className="btn btn-primary" onClick={app.openImport}>Selecionar primeiro extrato</button><button type="button" className="btn btn-neutral" onClick={app.close}>Fechar</button></div></div></div>;
 }

@@ -13,7 +13,7 @@ import { readFile } from 'node:fs/promises';
 
 const css = await readFile(new URL('../../src/app/globals.css', import.meta.url), 'utf8');
 const sheets = await Promise.all(
-  ['globals.css', 'local-data.css', 'planning.css', 'styles.css', 'vault.css'].map((name) =>
+  ['globals.css', 'local-data.css', 'planning.css', 'vault.css'].map((name) =>
     readFile(new URL(`../../src/app/${name}`, import.meta.url), 'utf8'),
   ),
 );

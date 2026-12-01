@@ -12,15 +12,24 @@ import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { db } from '@/server/db';
 import {
+  availableLimit,
+  currentStatementBasis,
   daysUntil,
+  estimateEarnings,
   feeWaiverProgress,
   itemsTotalCents,
   nextStatementCycle,
   outstandingCents,
+  projectedByMonth,
+  projectInstalments,
   spendOfItems,
   statementStatusAfterPayments,
+  type EarnRule,
+  type ProjectedInstalment,
   type StatementStatus,
 } from '@/server/cards';
+
+export { checkEarnRule, type EarnRuleInput } from '@/server/cards';
 
 /* ── Esquemas de entrada ───────────────────────────────────────── */
 
@@ -53,6 +62,8 @@ export const signedCents = z
 
 const opaqueId = z.string().trim().min(1).max(64);
 const day = z.number().int().min(1).max(31);
+/** Chave gerada pelo formulário a cada envio: repetir o envio devolve o registro já criado. */
+const idempotencyKey = z.string().uuid();
 
 export const cardCreateSchema = z
   .object({
@@ -68,6 +79,7 @@ export const cardCreateSchema = z
     annualFeeCents: positiveCents.nullable().optional(),
     feeWaiverSpendCents: positiveCents.nullable().optional(),
     feeWaiverPeriod: z.enum(['statement', 'year']).nullable().optional(),
+    idempotencyKey,
   })
   .refine(
     (value) => (value.feeWaiverSpendCents == null) === (value.feeWaiverPeriod == null),
@@ -96,6 +108,7 @@ export const statementCreateSchema = z
     dueDate: civilDate,
     totalCents: positiveCents,
     isEstimated: z.boolean().default(false),
+    idempotencyKey,
   })
   .refine((value) => value.dueDate >= value.closingDate, 'o vencimento vem depois do fechamento');
 
@@ -131,6 +144,22 @@ export const paymentCreateSchema = z.object({ transactionId: opaqueId });
 
 export const BENEFIT_KINDS = ['cashback', 'points', 'miles'] as const;
 
+/* Regra de acúmulo: cashback em centésimos de ponto percentual (150 = 1,5%);
+   pontos e milhas em milésimos por unidade da moeda (2200 = 2,2 por real ou
+   por dólar). A cotação do dólar, em centavos de real, só vale para regra em
+   dólar. */
+const earnRuleFields = {
+  earnRate: z.number().int().min(1).max(100_000).nullable().optional(),
+  earnCurrency: z.enum(['BRL', 'USD']).nullable().optional(),
+  earnUsdRateCents: z
+    .string()
+    .regex(/^\d{1,7}$/)
+    .transform((value) => BigInt(value))
+    .refine((value) => value > 0n, 'cotação zero')
+    .nullable()
+    .optional(),
+};
+
 export const benefitCreateSchema = z.object({
   kind: z.enum(BENEFIT_KINDS),
   programName: z.string().trim().min(1).max(80),
@@ -138,6 +167,8 @@ export const benefitCreateSchema = z.object({
   balance: positiveCents,
   expiringBalance: positiveCents.nullable().optional(),
   expiresOn: civilDate.nullable().optional(),
+  ...earnRuleFields,
+  idempotencyKey,
 });
 
 export const benefitPatchSchema = z
@@ -146,6 +177,7 @@ export const benefitPatchSchema = z
     balance: positiveCents.optional(),
     expiringBalance: positiveCents.nullable().optional(),
     expiresOn: civilDate.nullable().optional(),
+    ...earnRuleFields,
   })
   .refine((value) => Object.keys(value).length > 0, 'nada a alterar');
 
@@ -167,6 +199,16 @@ export function isMissingRecord(error: unknown): boolean {
 type Tx = Prisma.TransactionClient;
 
 /**
+ * Evento da linha do tempo para faturas de cartão.
+ *
+ * Redigido como os demais: diz o que aconteceu, sem valor, apelido, data ou
+ * descrição de lançamento (docs/SECURITY.md, trilha sem dado sensível).
+ */
+export function cardStatementEvent(profileId: string, title: string, description: string) {
+  return { profileId, kind: 'card_statement', title, description, reversible: false };
+}
+
+/**
  * Recalcula a situação da fatura a partir dos pagamentos conciliados.
  *
  * Chamado dentro da mesma transação que criou, removeu um pagamento ou mudou o
@@ -183,6 +225,109 @@ export async function refreshStatementStatus(tx: Tx, statementId: string): Promi
     await tx.cardStatement.update({ where: { id: statementId }, data: { status } });
   }
   return status;
+}
+
+/* ── Parcelas projetadas e limite disponível ───────────────────── */
+
+/** Teto de itens parcelados lidos por consulta: protege a leitura de um banco anômalo. */
+const MAX_INSTALMENT_ITEMS = 5000;
+
+/**
+ * Parcelas futuras estimadas do perfil (ou de um cartão), a partir dos itens
+ * marcados como parcela k de N (`projectInstalments`, docs/PRODUCT.md, Stage 8).
+ */
+export async function loadInstalmentProjections(
+  profileId: string,
+  reference: Date,
+  creditCardId?: string,
+): Promise<ProjectedInstalment[]> {
+  const byCard = creditCardId ? { creditCardId } : {};
+  const [items, statements] = await Promise.all([
+    db.cardStatementItem.findMany({
+      where: {
+        profileId,
+        installmentNumber: { not: null },
+        installmentCount: { gt: 1 },
+        amountCents: { gt: 0n },
+        cardStatement: { status: { not: 'cancelled' }, ...byCard },
+      },
+      take: MAX_INSTALMENT_ITEMS,
+      select: {
+        description: true,
+        amountCents: true,
+        installmentNumber: true,
+        installmentCount: true,
+        cardStatement: {
+          select: { id: true, dueDate: true, creditCardId: true, creditCard: { select: { dueDay: true } } },
+        },
+      },
+    }),
+    db.cardStatement.findMany({
+      where: { profileId, status: { not: 'cancelled' }, ...byCard },
+      select: { creditCardId: true, dueDate: true, status: true },
+    }),
+  ]);
+
+  return projectInstalments(
+    items.flatMap((item) =>
+      item.installmentNumber !== null && item.installmentCount !== null
+        ? [
+            {
+              creditCardId: item.cardStatement.creditCardId,
+              dueDay: item.cardStatement.creditCard.dueDay,
+              statementId: item.cardStatement.id,
+              statementDueDate: item.cardStatement.dueDate,
+              description: item.description,
+              amountCents: item.amountCents,
+              installmentNumber: item.installmentNumber,
+              installmentCount: item.installmentCount,
+            },
+          ]
+        : [],
+    ),
+    statements,
+    reference,
+  );
+}
+
+/** O que cada cartão já tem comprometido: faturas em aberto e parcelas projetadas. */
+async function loadCardExposure(profileId: string, reference: Date, creditCardId?: string) {
+  const byCard = creditCardId ? { creditCardId } : {};
+  const [open, projected] = await Promise.all([
+    db.cardStatement.findMany({
+      where: { profileId, status: 'open', ...byCard },
+      select: { creditCardId: true, totalCents: true, payments: { select: { amountCents: true } } },
+    }),
+    loadInstalmentProjections(profileId, reference, creditCardId),
+  ]);
+  const openByCard = new Map<string, bigint>();
+  for (const statement of open) {
+    const paid = statement.payments.reduce((total, payment) => total + payment.amountCents, 0n);
+    openByCard.set(
+      statement.creditCardId,
+      (openByCard.get(statement.creditCardId) ?? 0n) + outstandingCents(statement.totalCents, paid),
+    );
+  }
+  const projectedByCard = new Map<string, bigint>();
+  for (const instalment of projected) {
+    projectedByCard.set(
+      instalment.creditCardId,
+      (projectedByCard.get(instalment.creditCardId) ?? 0n) + instalment.amountCents,
+    );
+  }
+  return { openByCard, projectedByCard, projected };
+}
+
+function serializeAvailableLimit(limitCents: bigint | null, openCents: bigint, projectedCents: bigint) {
+  const limit = availableLimit(limitCents, openCents, projectedCents);
+  if (!limit) return null;
+  return {
+    limitCents: limit.limitCents.toString(),
+    usedCents: limit.usedCents.toString(),
+    openStatementsCents: limit.openStatementsCents.toString(),
+    projectedCents: limit.projectedCents.toString(),
+    availableCents: limit.availableCents.toString(),
+  };
 }
 
 /* ── Leitura ───────────────────────────────────────────────────── */
@@ -264,6 +409,7 @@ function serializeCardBase(card: CardRow, reference: Date) {
 
 /** Lista de cartões do perfil, com a fatura em aberto mais próxima de cada um. */
 export async function listCards(profileId: string, reference: Date) {
+  const exposure = await loadCardExposure(profileId, reference);
   const cards = await db.creditCard.findMany({
     where: { profileId },
     orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
@@ -283,6 +429,11 @@ export async function listCards(profileId: string, reference: Date) {
     ...serializeCardBase(card, reference),
     statementCount: card._count.statements,
     openStatement: card.statements[0] ? serializeStatementSummary(card.statements[0]) : null,
+    availableLimit: serializeAvailableLimit(
+      card.limitCents,
+      exposure.openByCard.get(card.id) ?? 0n,
+      exposure.projectedByCard.get(card.id) ?? 0n,
+    ),
   }));
 }
 
@@ -295,7 +446,17 @@ export async function loadCardDetail(profileId: string, cardId: string, referenc
       statements: { orderBy: { dueDate: 'desc' }, take: 24, select: statementSelect },
       benefits: {
         orderBy: [{ kind: 'asc' }, { programName: 'asc' }],
-        select: { id: true, kind: true, programName: true, balance: true, expiringBalance: true, expiresOn: true },
+        select: {
+          id: true,
+          kind: true,
+          programName: true,
+          balance: true,
+          expiringBalance: true,
+          expiresOn: true,
+          earnRate: true,
+          earnCurrency: true,
+          earnUsdRateCents: true,
+        },
       },
     },
   });
@@ -303,34 +464,81 @@ export async function loadCardDetail(profileId: string, cardId: string, referenc
 
   // O gasto de cada fatura é a soma das cobranças; sem itens lançados, o total
   // declarado é a melhor informação disponível.
-  const spendStatements = await db.cardStatement.findMany({
-    where: { profileId, creditCardId: card.id },
-    select: { dueDate: true, status: true, totalCents: true, items: { select: { amountCents: true } } },
-  });
+  const [spendStatements, exposure] = await Promise.all([
+    db.cardStatement.findMany({
+      where: { profileId, creditCardId: card.id },
+      select: { dueDate: true, status: true, totalCents: true, items: { select: { amountCents: true } } },
+    }),
+    loadCardExposure(profileId, reference, card.id),
+  ]);
+  const spends = spendStatements.map((statement) => ({
+    dueDate: statement.dueDate,
+    status: statement.status,
+    spendCents: statement.items.length > 0 ? spendOfItems(statement.items) : statement.totalCents,
+  }));
   const feeWaiver = feeWaiverProgress(
     card.feeWaiverSpendCents !== null && card.feeWaiverPeriod
       ? { thresholdCents: card.feeWaiverSpendCents, period: card.feeWaiverPeriod as 'statement' | 'year' }
       : null,
-    spendStatements.map((statement) => ({
-      dueDate: statement.dueDate,
-      status: statement.status,
-      spendCents: statement.items.length > 0 ? spendOfItems(statement.items) : statement.totalCents,
-    })),
+    spends,
     reference,
   );
+  // "Esta fatura" para a estimativa de benefício: a mesma base do termômetro por fatura.
+  const basis = currentStatementBasis(spends);
 
   return {
     ...serializeCardBase(card, reference),
     statements: card.statements.map(serializeStatementSummary),
-    benefits: card.benefits.map((benefit) => ({
-      id: benefit.id,
-      kind: benefit.kind,
-      programName: benefit.programName,
-      balance: benefit.balance.toString(),
-      expiringBalance: cents(benefit.expiringBalance),
-      expiresOn: iso(benefit.expiresOn),
-      daysUntilExpiry: daysUntil(benefit.expiresOn, reference),
+    availableLimit: serializeAvailableLimit(
+      card.limitCents,
+      exposure.openByCard.get(card.id) ?? 0n,
+      exposure.projectedByCard.get(card.id) ?? 0n,
+    ),
+    projectedMonths: projectedByMonth(exposure.projected).map((month) => ({
+      dueDate: month.dueDate.toISOString(),
+      amountCents: month.amountCents.toString(),
+      count: month.count,
     })),
+    projectedInstalments: exposure.projected.slice(0, 120).map((instalment) => ({
+      description: instalment.description,
+      amountCents: instalment.amountCents.toString(),
+      installmentNumber: instalment.installmentNumber,
+      installmentCount: instalment.installmentCount,
+      dueDate: instalment.dueDate.toISOString(),
+    })),
+    benefits: card.benefits.map((benefit) => {
+      const rule: EarnRule | null =
+        benefit.earnRate !== null
+          ? {
+              kind: benefit.kind as EarnRule['kind'],
+              earnRate: benefit.earnRate,
+              earnCurrency: (benefit.earnCurrency as EarnRule['earnCurrency']) ?? null,
+              earnUsdRateCents: benefit.earnUsdRateCents,
+            }
+          : null;
+      const estimate = rule && basis ? estimateEarnings(rule, basis.spendCents) : null;
+      return {
+        id: benefit.id,
+        kind: benefit.kind,
+        programName: benefit.programName,
+        balance: benefit.balance.toString(),
+        expiringBalance: cents(benefit.expiringBalance),
+        expiresOn: iso(benefit.expiresOn),
+        daysUntilExpiry: daysUntil(benefit.expiresOn, reference),
+        earnRule: rule
+          ? { rate: rule.earnRate, currency: rule.earnCurrency, usdRateCents: cents(rule.earnUsdRateCents) }
+          : null,
+        estimate:
+          rule && basis
+            ? {
+                amount: estimate === null ? null : estimate.toString(),
+                spendCents: basis.spendCents.toString(),
+                basisDueDate: basis.dueDate.toISOString(),
+                basisStatus: basis.status,
+              }
+            : null,
+      };
+    }),
     feeWaiver: feeWaiver
       ? {
           period: feeWaiver.period,

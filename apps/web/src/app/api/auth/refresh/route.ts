@@ -16,7 +16,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  if (!sameOrigin(request.headers)) return bffError('forbidden', 403);
+  if (!sameOrigin(request.headers)) return bffError('FORBIDDEN', 403);
   const form = await readForm(request);
   const returnTo = safeReturn(formText(form, 'retorno'));
   const refreshToken = (await cookies()).get(REFRESH_COOKIE)?.value;

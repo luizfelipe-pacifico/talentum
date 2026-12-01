@@ -17,7 +17,7 @@ const root = new URL('../../', import.meta.url);
 const compact = async (path) => (await readFile(new URL(path, root), 'utf8')).replace(/\s+/g, ' ');
 
 test('o tema escuro pede controles nativos escuros', async () => {
-  const css = (await compact('src/app/styles.css')) + (await compact('src/app/globals.css'));
+  const css = await compact('src/app/globals.css');
   assert.match(css, /html\.dark \{[^}]*color-scheme: dark;/);
 });
 

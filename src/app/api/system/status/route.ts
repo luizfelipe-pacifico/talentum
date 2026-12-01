@@ -1,12 +1,13 @@
 import { NextResponse } from 'next/server';
 import { consumeActionCode } from '@/server/action-codes';
 import { readSessionToken } from '@/server/vault/session';
+import { fail } from '@/server/http';
 
 const path = '/api/system/status';
 
 export async function GET(request: Request) {
   if (!consumeActionCode(request.headers.get('X-Action-Code'), 'GET', path, readSessionToken(request))) {
-    return NextResponse.json({ error: { code: 'INVALID_ACTION_CODE', message: 'A ação não pôde ser validada.' } }, { status: 403 });
+    return fail('INVALID_ACTION_CODE', 'A ação não pôde ser validada.', 403);
   }
 
   return NextResponse.json(

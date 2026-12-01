@@ -11,6 +11,7 @@
 import { NextResponse } from 'next/server';
 import { consumeActionCode } from '@/server/action-codes';
 import { readSessionToken } from '@/server/vault/session';
+import { errorParts } from '@/server/error-response';
 import { prismaErrorKind } from '@/server/prisma-errors';
 import { getLocalProfileId } from '@/server/profile';
 
@@ -21,9 +22,14 @@ export function ok(body: unknown, status = 200) {
   return NextResponse.json(body as Record<string, unknown>, { status, headers: NO_STORE });
 }
 
-/** Resposta de erro no formato único de `docs/ARCHITECTURE.md`. */
-export function fail(code: string, message: string, status: number) {
-  return NextResponse.json({ error: { code, message } }, { status, headers: NO_STORE });
+/**
+ * Resposta de erro no formato único de `docs/ARCHITECTURE.md`, §5.1:
+ * `{ error: { code, message, requestId } }` e `X-Request-Id` (src/server/error-response.ts).
+ * `extra` acrescenta campos seguros, como o prazo de nova tentativa do cofre.
+ */
+export function fail(code: string, message: string, status: number, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}) {
+  const parts = errorParts(code, message, extra);
+  return NextResponse.json(parts.body, { status, headers: { ...parts.headers, ...headers } });
 }
 
 /**

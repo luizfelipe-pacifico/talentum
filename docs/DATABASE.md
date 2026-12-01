@@ -120,9 +120,9 @@ The local app is single-profile per database, but every local query is still sco
 
 ## Local SQLite (Prisma)
 
-Status: **Current**. Source of truth: `prisma/schema.prisma`, datasource `sqlite`, URL from the `DATABASE_URL` environment variable. Thirty-seven models are implemented, created by 15 migrations. All IDs are `String @id @default(uuid())`. Unless stated otherwise, every model has `createdAt` (default now) and `updatedAt` (auto-updated); append-only records (snapshots, revisions, decisions, adjustments, transfers, events, import files and issues, backups) have only `createdAt`.
+Status: **Current**. Source of truth: `prisma/schema.prisma`, datasource `sqlite`, URL from the `DATABASE_URL` environment variable. Thirty-seven models are implemented, created by the migrations listed in [Local migrations](#local-migrations). All IDs are `String @id @default(uuid())`. Unless stated otherwise, every model has `createdAt` (default now) and `updatedAt` (auto-updated); append-only records (snapshots, revisions, decisions, adjustments, transfers, events, import files and issues, backups) have only `createdAt`.
 
-Every model except `LocalProfile`, `BalanceSnapshot`, `ImportFile` and `ImportIssue` references `LocalProfile` through `profileId` with `onDelete: Cascade`; those three reach the profile through their account or batch, also with cascade. Deleting the profile deletes all its local data. Status and kind columns are free `String` values; the database does not restrict them with `CHECK` constraints, so the allowed values below are enforced only by application code.
+Every model except `LocalProfile`, `BalanceSnapshot`, `ImportFile` and `ImportIssue` references `LocalProfile` through `profileId` with `onDelete: Cascade`; those three reach the profile through their account or batch, also with cascade. Deleting the profile deletes all its local data. Status and kind columns are `String` in Prisma; since migration `local_state_checks` the database itself refuses a value outside the closed set of most of them, on insert and on update (see [Local state constraints](#local-state-constraints)), and the API validates the same sets first.
 
 ### `LocalProfile`
 
@@ -180,8 +180,9 @@ A balance informed for an account at an instant. It has `createdAt` but no `upda
 | `balanceCents` | `BigInt`, integer cents |
 | `capturedAt` | instant the balance refers to |
 | `importBatchId` | optional FK to `ImportBatch`, `SetNull` on delete; set when the balance came from a statement (migration `balance_snapshot_source`) |
+| `source` | `BANK_REPORTED` (read from an imported statement) or `USER_DECLARED` (typed by the person, when creating the account or with "Registrar saldo"); default `USER_DECLARED`, column `CHECK` (migration `balance_snapshot_origin`) |
 
-Indexes: `(accountId, capturedAt)`, `(importBatchId)`. The dashboard takes the latest snapshot per account and applies transactions after it. Each balance is a dated fact, never an overwrite. `importBatchId` identifies the origin: undoing an import deletes only the balance that batch wrote, and a balance entered by hand afterwards has no batch and stays. Without this link, reversal could identify the balance only by approximation (its creation instant) and would destroy user data. The API exposes the distinction as `fromImport`. A separate `source`/confidence field (`BANK_REPORTED`/`USER_DECLARED`) is still **Open** (L-3 in [PRODUCT.md](PRODUCT.md)).
+Indexes: `(accountId, capturedAt)`, `(importBatchId)`. The dashboard takes the latest snapshot per account and applies transactions after it. Each balance is a dated fact, never an overwrite. `importBatchId` identifies the origin: undoing an import deletes only the balance that batch wrote, and a balance entered by hand afterwards has no batch and stays. Without this link, reversal could identify the balance only by approximation (its creation instant) and would destroy user data. **Current:** `source` states the origin explicitly. The migration backfilled it from `importBatchId` (a row with a batch became `BANK_REPORTED`, the rest `USER_DECLARED`; a statement balance whose batch had already been deleted outside the undo route had lost the only trace and stays `USER_DECLARED`). Triggers keep the two columns consistent: `BANK_REPORTED` always has a batch, `USER_DECLARED` never has one, and neither column changes after the row is written. Only the backend sets the origin: the importer writes `BANK_REPORTED`, and `POST /api/accounts` and `POST /api/accounts/:accountId/balance-snapshots` write `USER_DECLARED` and ignore any `source` sent by the client. The API returns `source` on each snapshot and `balanceSource` for the latest one; the account screens show it as "do extrato" or "informado por você". A confidence level beyond the origin (for example "estimated") is not modeled (L-3 in [PRODUCT.md](PRODUCT.md)).
 
 ### `Category`
 
@@ -262,7 +263,7 @@ A normalized financial entry.
 | --- | --- |
 | `profileId` | FK to `LocalProfile`, cascade |
 | `accountId` | FK to `Account`, cascade |
-| `importBatchId` | optional FK to `ImportBatch`, `SetNull` on delete |
+| `importBatchId` | optional FK to `ImportBatch`, `SetNull` on delete; set only by the importer and never changed afterwards (trigger `Transaction_importBatchId_immutable`) |
 | `categoryId` | optional FK to `Category`, `SetNull` on delete |
 | `occurredOn` | civil date of the entry |
 | `description` | string |
@@ -358,16 +359,18 @@ Created by migration `cards_statements` (**Current**, Stage 8). Every table has 
 
 | Model | Fields | Constraints |
 | --- | --- | --- |
-| `CreditCard` | `institutionId?` (`SetNull`), `paymentAccountId?` (FK to `Account`, `SetNull`), `name`, `lastFourDigits?`, `closingDay?`, `dueDay`, `limitCents?`, `annualFeeCents?`, `feeWaiverSpendCents?`, `feeWaiverPeriod?` (`statement` or `year`), `isActive` | unique `(profileId, name)`; indexes `(profileId, isActive)`, `(institutionId)`, `(paymentAccountId)` |
-| `CardStatement` | `creditCardId` (cascade), `periodStart?`, `closingDate`, `dueDate`, `totalCents`, `isEstimated`, `status` (`open`, `paid`, `cancelled`) | unique `(creditCardId, dueDate)`; index `(profileId, status, dueDate)` |
+| `CreditCard` | `institutionId?` (`SetNull`), `paymentAccountId?` (FK to `Account`, `SetNull`), `name`, `lastFourDigits?`, `closingDay?`, `dueDay`, `limitCents?`, `annualFeeCents?`, `feeWaiverSpendCents?`, `feeWaiverPeriod?` (`statement` or `year`), `isActive`, `idempotencyKey?` | unique `(profileId, name)`, unique `(profileId, idempotencyKey)`; indexes `(profileId, isActive)`, `(institutionId)`, `(paymentAccountId)` |
+| `CardStatement` | `creditCardId` (cascade), `periodStart?`, `closingDate`, `dueDate`, `totalCents`, `isEstimated`, `status` (`open`, `paid`, `cancelled`), `idempotencyKey?` | unique `(creditCardId, dueDate)`, unique `(profileId, idempotencyKey)`; index `(profileId, status, dueDate)` |
 | `CardStatementItem` | `cardStatementId` (cascade), `occurredOn`, `description`, `amountCents` (positive is a charge, negative a credit), `installmentNumber?`, `installmentCount?`, `source` (`manual`, `import`), `externalId?` | unique `(cardStatementId, externalId)`; indexes `(profileId, occurredOn)`, `(cardStatementId, occurredOn)` |
 | `CardStatementPayment` | `cardStatementId` (cascade), `transactionId` (FK to `Transaction`, cascade), `amountCents` | unique `transactionId`; indexes `(profileId, createdAt)`, `(cardStatementId)` |
-| `CardBenefit` | `creditCardId` (cascade), `kind` (`cashback`, `points`, `miles`), `programName`, `balance` (cents for cashback, units otherwise), `expiringBalance?`, `expiresOn?` | unique `(creditCardId, kind, programName)`; index `(profileId, expiresOn)` |
+| `CardBenefit` | `creditCardId` (cascade), `kind` (`cashback`, `points`, `miles`), `programName`, `balance` (cents for cashback, units otherwise), `expiringBalance?`, `expiresOn?`, `earnRate?` (cashback: hundredths of a percentage point, 150 = 1.5%; points and miles: thousandths per currency unit, 2200 = 2.2), `earnCurrency?` (`BRL` or `USD`, null for cashback), `earnUsdRateCents?` (BRL cents per US dollar, required for a `USD` rule), `idempotencyKey?` | unique `(creditCardId, kind, programName)`, unique `(profileId, idempotencyKey)`; index `(profileId, expiresOn)` |
 
 Invariants:
 
 - the card never stores a full number, a security code or a password; `lastFourDigits` is optional and validated as exactly four digits;
 - each unique constraint is the idempotency of a write that can repeat: the same nickname, the same due date, the same item key (`manual:<form key>` for a typed item, `import:<hash>:<occurrence>` for an imported one), the same bank entry paying two statements, the same benefit program;
+- `idempotencyKey` on `CreditCard`, `CardStatement` and `CardBenefit` is the UUID the form sends once per submit (migration `cards_instalments_limits`); a repeated `POST` returns the row already created. Older rows keep `null`, which SQLite never treats as a conflict;
+- projected future instalments are **derived, never stored**: they are computed on every read from `CardStatementItem.installmentNumber`/`installmentCount` and the card's `dueDay`, so editing or deleting an item or registering the statement of a month changes the projection with nothing to migrate or reconcile (rule in [PRODUCT.md](PRODUCT.md#cards-statements-and-benefits-stage-8));
 - `CardStatement.status` is never set to `paid` by hand: it is recomputed from the sum of `CardStatementPayment` in the same transaction that adds or removes a payment, or changes the total;
 - removing a card with statements is refused (`409 CARD_HAS_STATEMENTS`); deactivating keeps everything. Removing a statement removes its items and payment links, never the bank entries.
 
@@ -416,7 +419,7 @@ Status: **Current**. The local API (`src/app/api`) reads and writes the database
 
 1. `ImportBatch.fingerprint` is unique per profile and prevents accidental duplication. It is computed over the decoded text with normalized line breaks, so the same statement re-exported with CRLF is still recognized. **Current** (unique constraint).
 2. Only open obligations are subtracted from the risk-free balance. **Current** (query filter).
-3. Every imported transaction references its source batch, and undoing the batch removes exactly what it created (entries and the balance it recorded). **Current** in the importer and in `DELETE /api/imports/:importBatchId`; **Open** at the database level: `Transaction.importBatchId` is optional with `SetNull`, so a batch row deleted outside the API would leave entries without a batch.
+3. Every imported transaction references its source batch, and undoing the batch removes exactly what it created (entries and the balance it recorded). **Current** in the importer, in `DELETE /api/imports/:importBatchId` and, since migration `local_state_checks`, in the database: a batch that still has entries or a balance cannot be deleted (`IMPORT_BATCH_HAS_ENTRIES`), and `Transaction.importBatchId` cannot be cleared, changed or attached after the row is written (`IMPORTED_TRANSACTION_BATCH_IMMUTABLE`). The `SetNull` action therefore never runs. Deleting the whole profile still cascades, because both triggers act only while the owning profile row exists.
 4. `(accountId, externalId)` is unique on `Transaction`, so overlapping statements do not write the same entry twice. **Current**.
 5. Adjustments never silently overwrite the original value: transaction edits keep before/after in `TransactionRevision`, and reconciliation decisions keep before/after snapshots and can be reverted. **Current**.
 6. A completed reconciliation records the decision and its instant. **Current**; the local author is implicit, because a local database has a single profile.
@@ -502,8 +505,60 @@ Status: **Current**. The local schema evolves only through versioned Prisma migr
 | `20261120220000_notifications_gamification` | `NotificationState`, `MonthlyReview`; adds `kind` to `DatabaseBackup` |
 | `20261120230000_obligation_credit_card` | adds `creditCardId` (optional FK to `CreditCard`, `SetNull`) and its index to `ScheduledObligation` |
 | `20261121000000_obligation_income_idempotency` | adds the nullable `idempotencyKey` and the unique `(profileId, idempotencyKey)` to `ScheduledObligation` and `IncomeSource` |
+| `20261130120000_cards_instalments_limits` | adds the nullable `idempotencyKey` and the unique `(profileId, idempotencyKey)` to `CreditCard`, `CardStatement` and `CardBenefit`, and the earning rule `earnRate`, `earnCurrency`, `earnUsdRateCents` to `CardBenefit` |
+| `20261201003659_balance_snapshot_origin` | adds `source` (`BANK_REPORTED`/`USER_DECLARED`, column `CHECK`) to `BalanceSnapshot` and backfills it from `importBatchId` |
+| `20261201010000_local_state_checks` | triggers that refuse values outside the closed sets of local state columns, keep imported entries attached to their batch, and keep the balance origin consistent ([Local state constraints](#local-state-constraints)) |
 
-The migrations after `mvp_scheduled_obligations` are **additive**: new columns enter through `ALTER TABLE ... ADD COLUMN` and no already applied table is rebuilt.
+The migrations after `mvp_scheduled_obligations` are **additive**: new columns enter through `ALTER TABLE ... ADD COLUMN`, constraints on existing tables enter as triggers, and no already applied table is rebuilt.
+
+### Local state constraints
+
+Status: **Current** (migration `local_state_checks`, test `tests/regression/local-states-unconstrained.test.mjs`).
+
+Each column below has a `BEFORE INSERT` and a `BEFORE UPDATE OF <column>` trigger, named `<Table>_<column>_check_insert` and `<Table>_<column>_check_update`, that aborts with `CHECK constraint failed: <Table>.<column>` when the value is outside the set. The sets are the values the code writes today.
+
+| Table | Column | Allowed values |
+| --- | --- | --- |
+| `OnboardingSession` | `status` | `draft`, `completed` |
+| `OnboardingSession` | `currentStep` | `profile`, `accounts`, `position`, `review` |
+| `Account` | `type` | `checking`, `payment`, `savings`, `brokerage`, `wallet`, `cash` |
+| `PixIdentifier` | `type` | `cpf`, `cnpj`, `phone`, `email`, `random` |
+| `PixIdentifier` | `source` | `declared`, `detected` |
+| `Category` | `kind` | `income`, `expense`, `transfer` |
+| `ImportBatch` | `format` | `csv`, `ofx`, `pdf` |
+| `ImportBatch` | `status` | `completed` |
+| `ImportIssue` | `severity` | `error`, `warning` |
+| `Transaction` | `status` | `pending`, `posted` |
+| `ScheduledObligation` | `status` | `open`, `paid`, `cancelled` |
+| `ScheduledObligation` | `recurrence` | `none`, `weekly`, `monthly`, `yearly` |
+| `IncomeSource` | `frequency` | `once`, `weekly`, `biweekly`, `monthly`, `variable` |
+| `MerchantRule` | `matchType` | `contains`, `startsWith`, `exact` |
+| `ReconciliationItem` | `status` | `pending`, `resolved` |
+| `ReconciliationDecision` | `kind` | `confirm`, `category`, `obligation`, `adjustment`, `transfer`, `rule` |
+| `FinancialAdjustment` | `kind` | `interest`, `fee`, `discount`, `correction` |
+| `DatabaseBackup` | `status` | `verified` |
+| `DatabaseBackup` | `kind` | `manual`, `pre_migration`, `pre_restore`, `pre_deletion` |
+| `Goal` | `status` | `active`, `archived` |
+| `GoalContribution` | `kind` | `deposit`, `withdrawal` |
+| `Debt` | `status` | `open`, `paid` |
+| `Asset` | `pillar` | `stocks`, `real_estate`, `cash`, `international`, `outside` |
+| `BalanceSnapshot` | `source` | `BANK_REPORTED`, `USER_DECLARED` (a real column `CHECK`, because the column is new) |
+
+**Why triggers instead of table `CHECK` constraints.** SQLite adds a `CHECK` to an existing table only by rebuilding it (create a copy, `INSERT ... SELECT`, drop the original, rename). Rebuilding 17 tables, `Transaction` among them, was rejected because:
+
+1. one old row with a value outside the set would make the `INSERT ... SELECT` fail during unlock, and the runner executes migrations without a surrounding transaction, so the database would be left half rebuilt, with the `pre_migration` restore point as the only way back;
+2. the table-by-table copy in `src/server/backup/libsql-file.ts` (plaintext-to-encrypted migration and restore points) creates tables, copies rows and only then creates indexes and triggers, so a table `CHECK` would make that copy fail on the same old row, while a trigger does not;
+3. a rebuild drops any column that another branch adds to the same table in an earlier-named migration.
+
+Triggers refuse exactly what a `CHECK` would refuse on every new write, without dropping a table and without touching existing rows. Consequence: an existing row with an old value stays readable and is refused only when something writes that column again.
+
+**Columns deliberately left open.** `TimelineEvent.kind`, `NotificationState.kind` and `ReconciliationItem.reason` are vocabularies that grow with each feature (event kinds, notification kinds, diagnostic reasons); the backend validates them in code. `Account.currency` is an ISO 4217 code, and multi-currency is an open decision ([PRODUCT.md](PRODUCT.md), L-4). The card tables (`CreditCard.feeWaiverPeriod`, `CardStatement.status`, `CardStatementItem.source`, `CardBenefit.kind`) are left to the card work, which owns those tables and may still extend their sets.
+
+**Rules for later migrations.**
+
+- Adding a value to a restricted set is a schema change: write a migration that drops and recreates both triggers of that column, and update the table above and the test.
+- A migration that rebuilds a restricted table (Prisma generates rebuilds for some column changes) drops its triggers and must recreate them. The regression test fails when a trigger is missing.
+- An import batch is removed only by `revertImport` (`src/server/import/persist.ts`), which deletes the batch's entries and balance before the batch.
 
 How migrations are applied (**Current**, [ADR 0009](decisions/0009-local-vault-and-encrypted-database.md)):
 
@@ -547,7 +602,7 @@ Status: **Current** for every table listed here: all of them are created by the 
 
 ### Community (`0001_cloud_core`)
 
-**Current**: the Worker community routes read and write these tables ([ARCHITECTURE.md §2.4](ARCHITECTURE.md#24-feedback-community)). Migration `0003` adds unique partial indexes so a person reports a post or comment once, and indexes for author lookups and comment votes.
+**Current**: the Worker community routes read and write these tables ([ARCHITECTURE.md §2.4](ARCHITECTURE.md#24-feedback-community)). Migration `0003` adds unique partial indexes so a person reports a post or comment once, and indexes for author lookups and comment votes. Migration `0006_feedback_appeals` adds `moderation_actions.rule` and `feedback_appeals`.
 
 | Table | Keys and relations | Purpose and constraints |
 | --- | --- | --- |
@@ -556,9 +611,10 @@ Status: **Current** for every table listed here: all of them are created by the 
 | `feedback_post_votes` | `id`, `post_id`, `user_id` (both FK cascade) | one vote per user per post; unique `(post_id, user_id)` |
 | `feedback_comment_votes` | `id`, `comment_id`, `user_id` (both FK cascade) | one vote per user per comment; unique `(comment_id, user_id)` |
 | `feedback_reports` | `id`, `reporter_user_id` FK restrict, `post_id`/`comment_id` FK cascade | report of one piece of content; `CHECK` that exactly one of `post_id` or `comment_id` is set; `status` in `OPEN`/`RESOLVED`/`DISMISSED`; index `(status, created_at)` |
-| `moderation_actions` | `id`, `moderator_user_id` FK restrict, `report_id`/`post_id`/`comment_id` FK set null | moderation decision with `action` and `reason` |
+| `moderation_actions` | `id`, `moderator_user_id` FK restrict, `report_id`/`post_id`/`comment_id` FK set null | moderation decision with `action`, `reason` and, since `0006`, `rule` (`NULL` or one of `FINANCIAL_DATA`/`PERSONAL_DATA`/`ABUSE`/`SPAM`/`ILLEGAL`/`OFF_TOPIC`, the anchors of `/comunidade/regras`); a comment decision has `comment_id`, a post decision has `post_id` and no `comment_id`; indexes `(post_id, created_at)` and `(comment_id, created_at)` |
+| `feedback_appeals` | `id`, `moderation_action_id` unique FK cascade, `appellant_user_id` FK cascade, `decided_by_user_id` FK set null | one appeal per decision (`HIDE` or `DELETE`) by the content's author: `statement` (10–1000 chars), `status` in `OPEN`/`UPHELD`/`RESTORED`/`WITHDRAWN`, `response` (the moderator's reply), `created_at`, `updated_at`, `decided_at`; indexes `(status, created_at)`, `appellant_user_id`, `decided_at`. No e-mail, IP or financial column |
 
-Public deletion uses `status`/`deleted_at` as a tombstone to preserve relations and audit history. Authors, reporters and moderators use `ON DELETE RESTRICT`, so a user with community content cannot be hard-deleted without handling that content first.
+Public deletion uses `status`/`deleted_at` as a tombstone to preserve relations and audit history. An author's deletion blanks the text at once and withdraws an open appeal (its `statement` is blanked too); a moderator's deletion keeps the text while the appeal window is open, so `RESTORE` can bring it back, and the cron, an upheld appeal or account deletion blanks it. Authors, reporters and moderators use `ON DELETE RESTRICT`, so a user with community content cannot be hard-deleted without handling that content first.
 
 ```mermaid
 erDiagram
@@ -573,6 +629,8 @@ erDiagram
     FEEDBACK_COMMENTS ||--o{ FEEDBACK_COMMENT_VOTES : receives
     USERS ||--o{ FEEDBACK_REPORTS : reports
     FEEDBACK_REPORTS ||--o{ MODERATION_ACTIONS : results_in
+    MODERATION_ACTIONS ||--o| FEEDBACK_APPEALS : appealed_by
+    USERS ||--o{ FEEDBACK_APPEALS : files
 ```
 
 ### Security and audit events (`0001_cloud_core`)
@@ -580,7 +638,7 @@ erDiagram
 | Table | Keys and relations | Purpose and constraints | Worker use |
 | --- | --- | --- | --- |
 | `security_events` | `id`, `user_id` and `session_id` FK set null | authentication and abuse events without secrets: `event_type`, `outcome`, `risk_level` in `LOW`/`MEDIUM`/`HIGH`/`CRITICAL`, `metadata_json`; index `(user_id, created_at)` | **Current**: login, session creation and revocation, logout, refresh reuse, two-step verification, account deletion and desktop token failures; `metadata_json` limited to an allowlist of keys, never token, e-mail or IP |
-| `audit_events` | `id`, `actor_user_id` FK set null | administrative trail: `action`, `resource_type`, `resource_id`, `outcome`, `metadata_json`; index `(resource_type, resource_id, created_at)` | **Current**: download grants created and redeemed, moderation decisions, deletions by authors, account deletion |
+| `audit_events` | `id`, `actor_user_id` FK set null | administrative trail: `action`, `resource_type`, `resource_id`, `outcome`, `metadata_json`; index `(resource_type, resource_id, created_at)` | **Current**: download grants created and redeemed, moderation decisions, deletions by authors, appeals filed and decided (`FEEDBACK_APPEAL_*`, appeal ID only), account deletion |
 
 Audit events record the outcome of an action by their own `id`, never the action code.
 
@@ -612,7 +670,7 @@ Action codes are stored only as hashes with a short TTL and are consumed by sett
 
 ### D1 retention (`cloudflare/src/maintenance.ts`)
 
-**Current.** The cron (`*/30 * * * *`) deletes, and `/privacidade` publishes, these periods: action codes, auth transactions, rate-limit windows, idempotency keys, MFA challenges and desktop requests 1 day after expiry or creation; recovery reveals at expiry; sessions 30 days after expiry or revocation (families and refresh tokens cascade); download grants 30 days after expiry; news 30 days after publication (summaries cascade); security events 180 days; audit events 365 days. Accounts stay until the person deletes them; deletion is immediate (`DELETE /api/me`). Changing a period requires changing the code, `/privacidade` and this table together.
+**Current.** The cron (`*/30 * * * *`) deletes, and `/privacidade` publishes, these periods: action codes, auth transactions, rate-limit windows, idempotency keys, MFA challenges and desktop requests 1 day after expiry or creation; recovery reveals at expiry; sessions 30 days after expiry or revocation (families and refresh tokens cascade); download grants 30 days after expiry; news 30 days after publication (summaries cascade); security events 180 days; audit events 365 days; text of a post or comment deleted by moderation blanked 30 days after `deleted_at` unless an appeal on it is still open; decided or withdrawn appeals deleted 180 days after `decided_at` (open ones have no expiry, **Open**). Accounts stay until the person deletes them; deletion is immediate (`DELETE /api/me`). Changing a period requires changing the code, `/privacidade` and this table together.
 
 ## D1 migrations
 
@@ -625,6 +683,7 @@ Status: **Current**. D1 DDL lives in sequential, versioned SQL files in `cloudfl
 | `0003_cloud_mvp_completion.sql` | consent and client-kind columns, `user_roles`, `idempotency_keys`, report uniqueness, `news_items`, `news_summaries`, the five MFA and desktop tables, retention indexes |
 | `0004_release_macos.sql` | `release_artifacts` rebuilt to accept `MACOS` |
 | `0005_release_package_format.sql` | `release_artifacts` rebuilt with the generated `package_format` in the unique key (**Planned** remotely: apply with `pnpm cloudflare:migrations:apply:remote` after authorization) |
+| `0006_feedback_appeals.sql` | `moderation_actions.rule` (closed `CHECK` list), `feedback_appeals`, decision indexes by target. Not applied remotely by this change |
 
 They are applied with `wrangler d1 migrations apply` through the package scripts, all using `cloudflare/wrangler.jsonc`:
 
@@ -878,9 +937,9 @@ Status: **Planned**. Never declare readiness just because the schema accepts a m
 
 ## Open items
 
-1. **Imported transaction to batch link.** The API removes a batch's entries when it undoes the batch, but the database does not enforce the invariant: `Transaction.importBatchId` is optional with `onDelete: SetNull`. Decide whether to require it for imported rows (for example with a source/kind column) or to forbid batch deletion while transactions reference it.
+1. ~~**Imported transaction to batch link.**~~ **Closed (2026-12-01):** an imported entry keeps its batch for its whole life, and a batch leaves only through the undo route. The database refuses deleting a batch that still has entries or a balance, and refuses changing `Transaction.importBatchId` after the row is written (migration `local_state_checks`; [Implemented invariants](#implemented-invariants), item 3). A separate origin column on `Transaction` was not added: `importBatchId` already is the origin, and making it immutable gives the same guarantee without rebuilding the largest table.
 2. **ID format.** Policy prefers UUIDv7 or ULID; Prisma (`uuid()`) and the Worker (`crypto.randomUUID()`) generate random UUIDv4. They satisfy opacity but not time ordering. Decide whether to migrate generators.
-3. **Unconstrained local states.** Local `status`, `kind`, `type`, `format`, `recurrence`, `severity`, `source`, `matchType` and `frequency` columns are free strings without `CHECK` constraints, contrary to the rule of restricting finite states in the database when safe.
+3. ~~**Unconstrained local states.**~~ **Closed (2026-12-01)** for 24 columns ([Local state constraints](#local-state-constraints)). Left open on purpose, with the reason recorded there: `TimelineEvent.kind`, `NotificationState.kind`, `ReconciliationItem.reason`, `Account.currency` and the card tables.
 4. **Closed** — operational rows are purged by the cron (see D1 retention).
 5. **Closed** — download grants are consumed by the redeem route.
 6. **Closed** — security and audit events are written.
@@ -891,7 +950,7 @@ Status: **Planned**. Never declare readiness just because the schema accepts a m
 11. **Capacity documents.** The dated capacity-profile process has no directory or template yet, and existing schemas were approved without one. Decide whether to keep the requirement and create the location, or relax it for small changes.
 12. **Per-table retention records.** D1 retention periods are documented (D1 retention); purpose, legal basis and export procedure per table are still missing for both stores, and the local store has no retention record.
 13. **Migration gate outside development.** Closed in code: setup and every unlock, in development, Docker and the packaged app, create a verified, encrypted `pre_migration` restore point and its `DatabaseBackup` row before pending migrations (`src/server/backup/startup.ts`). Remaining: a packaged build has not exercised it end to end.
-14. **Balance origin and confidence.** `BalanceSnapshot.importBatchId` distinguishes a statement balance from a hand-entered one, but there is no `source`/confidence column (`BANK_REPORTED`/`USER_DECLARED`); see L-3 in [PRODUCT.md](PRODUCT.md).
+14. ~~**Balance origin.**~~ **Closed (2026-12-01):** `BalanceSnapshot.source` (`BANK_REPORTED`/`USER_DECLARED`, migration `balance_snapshot_origin`). A confidence level beyond the origin stays **Open** with L-3 in [PRODUCT.md](PRODUCT.md).
 
 ## References
 

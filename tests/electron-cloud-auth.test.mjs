@@ -21,12 +21,18 @@ const WEB = 'https://lp-sintetica.example';
 const SESSION_FILE = 'talentum-cloud-session.bin';
 const token = () => randomBytes(32).toString('base64url');
 
+/* Só a API assíncrona: a síncrona foi depreciada no Electron 45 e sai no 46
+   (tests/regression/electron-unsupported-release.test.mjs). Se o código voltar
+   a chamá-la, a persistência falha e os testes abaixo acusam. */
 function fakeSafeStorage(backend = 'keychain') {
   return {
-    isEncryptionAvailable: () => backend !== 'none',
+    isAsyncEncryptionAvailable: async () => backend !== 'none',
     getSelectedStorageBackend: () => backend,
-    encryptString: (text) => Buffer.from(`SEALED:${Buffer.from(text).toString('base64')}`),
-    decryptString: (buffer) => Buffer.from(buffer.toString().replace(/^SEALED:/, ''), 'base64').toString(),
+    encryptStringAsync: async (text) => Buffer.from(`SEALED:${Buffer.from(text).toString('base64')}`),
+    decryptStringAsync: async (buffer) => ({
+      result: Buffer.from(buffer.toString().replace(/^SEALED:/, ''), 'base64').toString(),
+      shouldReEncrypt: false,
+    }),
   };
 }
 

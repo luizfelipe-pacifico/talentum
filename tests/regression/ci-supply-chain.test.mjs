@@ -27,6 +27,27 @@ test('há varredura de segredos, revisão de dependências, CodeQL e Dependabot'
   for (const ecosystem of ['npm', 'github-actions']) assert.match(dependabot, new RegExp(`package-ecosystem: ${ecosystem}`));
 });
 
+test('todo checkout descarta a credencial e nenhum workflow de pull request lê segredo', async () => {
+  for (const name of await readdir(new URL('.github/workflows/', root))) {
+    const text = await read(`.github/workflows/${name}`);
+    const checkouts = [...text.matchAll(/uses:\s*actions\/checkout@\S+[^\n]*\n\s+with:\n((?:\s{8,}.*\n)+)/g)];
+    assert.equal(checkouts.length, (text.match(/uses:\s*actions\/checkout@/g) ?? []).length, `${name}: checkout sem bloco with`);
+    for (const [, block] of checkouts) assert.match(block, /persist-credentials: false/, name);
+    assert.doesNotMatch(text, /set -x/, `${name}: set -x imprime valores`);
+    // Em pull request só o token efêmero do próprio GitHub. Um workflow que também
+    // roda na main (assinatura dos instaladores) só lê segredo numa expressão que
+    // o desliga em pull request: `github.event_name != 'pull_request' && ... && secrets.X`.
+    if (/^\s{2}pull_request:/m.test(text)) {
+      const unguarded = text
+        .split('\n')
+        .filter((line) => /secrets\.(?!GITHUB_TOKEN\b)[A-Z_]+/.test(line))
+        .filter((line) => !/\$\{\{\s*github\.event_name != 'pull_request' && [^}]*secrets\.[A-Z0-9_]+ \|\| ''\s*\}\}/.test(line))
+        .map((line) => line.trim());
+      assert.deepEqual(unguarded, [], `${name}: segredo lido sem desligar em pull request`);
+    }
+  }
+});
+
 test('o CI prova o isolamento do pacote da Vercel depois do build da LP', async () => {
   const ci = await read('.github/workflows/ci.yml');
   assert.ok(ci.indexOf('pnpm web:build') < ci.indexOf('node scripts/web-isolation-check.mjs'));

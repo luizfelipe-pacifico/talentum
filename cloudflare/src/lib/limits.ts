@@ -26,6 +26,7 @@ export const BUCKETS = {
   editUser: { name: 'edit-user', max: 30, windowSeconds: 3600 },
   voteUser: { name: 'vote-user', max: 60, windowSeconds: 3600 },
   reportUser: { name: 'report-user', max: 10, windowSeconds: 86_400 },
+  appealUser: { name: 'appeal-user', max: 10, windowSeconds: 86_400 },
   moderation: { name: 'moderation', max: 120, windowSeconds: 3600 },
   news: { name: 'news', max: 60, windowSeconds: 60 },
   summaryIp: { name: 'summary-ip', max: 10, windowSeconds: 60 },

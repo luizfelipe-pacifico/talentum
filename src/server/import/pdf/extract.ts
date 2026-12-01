@@ -1,26 +1,11 @@
 /* Extração de texto de PDF num worker isolado.
 
-   O servidor local guarda a chave do cofre destravado. Um PDF malicioso ou
-   malformado que travasse o laço de eventos, esgotasse a memória ou explorasse
-   um defeito do parser não pode fazer isso no mesmo processo. Por isso o pdf.js
-   roda numa thread própria (`extract-worker.ts`, que usa `read-pdf.ts`), e este
-   módulo só a supervisiona:
-
-   - a thread recebe só os bytes do arquivo, com o `ArrayBuffer` transferido, e
-     os tetos numéricos; `env: {}` deixa o `process.env` dela vazio, sem
-     segredos, e nada do cofre, do banco ou da sessão é passado;
-   - `resourceLimits` limita heap e pilha; estourar encerra só a thread
-     (`PDF_TOO_COMPLEX`), nunca o servidor;
-   - um prazo duro medido aqui encerra a thread com `terminate()`, mesmo no
-     meio de um passo síncrono do pdf.js (`PDF_TIMEOUT`);
-   - a saída da thread é tratada como não confiável e validada antes de usar;
-     forma inesperada vira `PDF_READER_FAILED`;
-   - stdout e stderr da thread são descartados: avisos do pdf.js podem citar
-     trechos do documento e não entram no log;
-   - no máximo `MAX_PDF_WORKERS` threads ao mesmo tempo.
-
-   A decisão e as alternativas (processo filho, `utilityProcess`) estão no
-   ADR 0006. */
+   O pdf.js roda numa thread própria (`extract-worker.ts`, que usa
+   `read-pdf.ts`), sem ambiente, com teto de memória e prazo duro; a
+   supervisão é a mesma das leituras de CSV e OFX e está em
+   `../isolated-worker.ts`. Este módulo define o que a thread do PDF recebe,
+   como a resposta dela é validada e quais códigos as falhas viram:
+   `PDF_TIMEOUT`, `PDF_TOO_COMPLEX` e `PDF_READER_FAILED`. */
 
 import { Worker, type WorkerOptions } from 'node:worker_threads';
 import { z } from 'zod';
@@ -35,6 +20,7 @@ import {
   PDF_WORKER_STACK_MB,
   PDF_WORKER_TIMEOUT_MS,
 } from '../limits.ts';
+import { isolatedWorkerOptions, runIsolatedWorker, WorkerSlots, type WorkerFactory } from '../isolated-worker.ts';
 import { type ExtractLimits, looksLikePdf, PDF_EXTRACT_ERROR_CODES, PdfExtractError, type PdfText } from './document.ts';
 
 export {
@@ -57,33 +43,16 @@ function resolveLimits(limits: ExtractLimits): ResolvedLimits {
   };
 }
 
-/* Flags do Node que a thread herda. Só as que permitem carregar o próprio
-   código TypeScript nos testes (`node --experimental-strip-types`); no build
-   do Next a thread é JavaScript compilado e nenhuma delas está presente.
-   `--inspect` e afins nunca passam. */
-const INHERITED_FLAGS = new Set(['--experimental-strip-types', '--experimental-transform-types', '--no-warnings']);
-
 /**
  * Opções de criação da thread. Exportado para o teste conferir o que a thread
  * recebe: bytes e tetos, ambiente vazio, limites de memória.
  */
 export function pdfWorkerOptions(bytes: ArrayBuffer, limits: ExtractLimits = {}): WorkerOptions {
-  return {
-    workerData: { bytes, limits: resolveLimits(limits) },
-    transferList: [bytes],
-    env: {},
-    argv: [],
-    execArgv: process.execArgv.filter((flag) => INHERITED_FLAGS.has(flag)),
-    stdin: false,
-    stdout: true,
-    stderr: true,
-    trackUnmanagedFds: true,
-    resourceLimits: {
-      maxOldGenerationSizeMb: PDF_WORKER_MAX_OLD_GENERATION_MB,
-      maxYoungGenerationSizeMb: PDF_WORKER_MAX_YOUNG_GENERATION_MB,
-      stackSizeMb: PDF_WORKER_STACK_MB,
-    },
-  };
+  return isolatedWorkerOptions({ bytes, limits: resolveLimits(limits) }, [bytes], {
+    maxOldGenerationSizeMb: PDF_WORKER_MAX_OLD_GENERATION_MB,
+    maxYoungGenerationSizeMb: PDF_WORKER_MAX_YOUNG_GENERATION_MB,
+    stackSizeMb: PDF_WORKER_STACK_MB,
+  });
 }
 
 /* ── Validação da saída ─────────────────────────────────────────── */
@@ -133,24 +102,11 @@ export function parsePdfWorkerReply(message: unknown, limits: ExtractLimits = {}
 
 /* ── Supervisão ─────────────────────────────────────────────────── */
 
-let running = 0;
-const waiting: Array<() => void> = [];
+const pdfSlots = new WorkerSlots(MAX_PDF_WORKERS);
 
-function acquireSlot(): Promise<void> {
-  if (running < MAX_PDF_WORKERS) {
-    running += 1;
-    return Promise.resolve();
-  }
-  return new Promise((resolve) => waiting.push(resolve));
-}
+const PDF_FAILURES = { timeout: 'PDF_TIMEOUT', 'out-of-memory': 'PDF_TOO_COMPLEX', failed: 'PDF_READER_FAILED' } as const;
 
-function releaseSlot(): void {
-  const next = waiting.shift();
-  if (next) next();
-  else running -= 1;
-}
-
-export type PdfWorkerFactory = (options: WorkerOptions) => Worker;
+export type PdfWorkerFactory = WorkerFactory;
 
 /**
  * Roda a leitura numa thread criada por `create`, com prazo duro.
@@ -158,60 +114,20 @@ export type PdfWorkerFactory = (options: WorkerOptions) => Worker;
  * Exportado para os testes trocarem a thread por uma que trava, estoura a
  * memória ou responde fora do formato. Quem lê PDF usa `extractPdfText`.
  */
-export async function runPdfWorker(
+export function runPdfWorker(
   create: PdfWorkerFactory,
   bytes: Uint8Array,
   limits: ExtractLimits = {},
   hardTimeoutMs: number = PDF_WORKER_TIMEOUT_MS,
 ): Promise<PdfText> {
-  await acquireSlot();
-  return new Promise<PdfText>((resolve, reject) => {
+  return runIsolatedWorker({
+    create,
     // Cópia própria: o buffer transferido fica inutilizável aqui, e quem chamou continua com os seus bytes.
-    const buffer = bytes.slice().buffer;
-    let worker: Worker;
-    try {
-      worker = create(pdfWorkerOptions(buffer, limits));
-    } catch {
-      releaseSlot();
-      reject(new PdfExtractError('PDF_READER_FAILED'));
-      return;
-    }
-    worker.stdout?.resume();
-    worker.stderr?.resume();
-
-    let settled = false;
-    const finish = (settle: () => void) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      worker.removeAllListeners();
-      // Um erro tardio da thread já encerrada não pode derrubar o servidor.
-      worker.on('error', () => undefined);
-      // A vaga só é devolvida quando a thread acabou de fato e a memória dela foi liberada.
-      worker
-        .terminate()
-        .catch(() => undefined)
-        .finally(releaseSlot);
-      settle();
-    };
-
-    const timer = setTimeout(() => finish(() => reject(new PdfExtractError('PDF_TIMEOUT'))), hardTimeoutMs);
-
-    worker.once('message', (message: unknown) =>
-      finish(() => {
-        try {
-          resolve(parsePdfWorkerReply(message, limits));
-        } catch (error) {
-          reject(error);
-        }
-      }),
-    );
-    worker.once('messageerror', () => finish(() => reject(new PdfExtractError('PDF_READER_FAILED'))));
-    worker.once('error', (error: unknown) => {
-      const outOfMemory = (error as { code?: unknown })?.code === 'ERR_WORKER_OUT_OF_MEMORY';
-      finish(() => reject(new PdfExtractError(outOfMemory ? 'PDF_TOO_COMPLEX' : 'PDF_READER_FAILED')));
-    });
-    worker.once('exit', () => finish(() => reject(new PdfExtractError('PDF_READER_FAILED'))));
+    options: () => pdfWorkerOptions(bytes.slice().buffer, limits),
+    slots: pdfSlots,
+    hardTimeoutMs,
+    parseReply: (message) => parsePdfWorkerReply(message, limits),
+    failure: (kind) => new PdfExtractError(PDF_FAILURES[kind]),
   });
 }
 

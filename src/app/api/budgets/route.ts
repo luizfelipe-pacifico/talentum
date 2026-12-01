@@ -22,7 +22,7 @@ export async function GET(request: Request) {
 
   // Três meses antes para a média móvel, até o fim do mês pedido.
   const window = { start: monthBounds(shiftMonth(month, -3)).start, end: monthBounds(month).end };
-  const [categories, budgets, transactions, coverage, previousLimits] = await Promise.all([
+  const [categories, budgets, spending, coverage, previousLimits] = await Promise.all([
     db.category.findMany({ where: { profileId: guarded.profileId, kind: 'expense' }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
     db.budget.findMany({ where: { profileId: guarded.profileId, month }, select: { id: true, categoryId: true, limitCents: true } }),
     loadTransactions(guarded.profileId, window.start, window.end),
@@ -35,7 +35,7 @@ export async function GET(request: Request) {
     today,
     categories,
     limits: new Map(budgets.map((budget) => [budget.categoryId, budget.limitCents])),
-    transactions,
+    transactions: spending.transactions,
     coverage,
   });
   const budgetIds = new Map(budgets.map((budget) => [budget.categoryId, budget.id]));
@@ -48,6 +48,7 @@ export async function GET(request: Request) {
       budgetId: line.categoryId ? (budgetIds.get(line.categoryId) ?? null) : null,
     })),
     previousMonthLimits: previousLimits,
+    accountsInOtherCurrency: spending.accountsInOtherCurrency,
   });
 }
 

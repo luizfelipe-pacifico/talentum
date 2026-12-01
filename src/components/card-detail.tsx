@@ -12,16 +12,20 @@ import {
   cardPayload,
   errorText,
   FormError,
+  LimitMeter,
   LoadingCard,
   Money,
   QueryError,
   shortDate,
+  useSubmitKey,
   type CardFormValues,
 } from '@/components/cards';
 import {
   BENEFIT_KIND_LABELS,
+  fromScaled,
   STATUS_LABELS,
   toCents,
+  toScaled,
   toUnits,
   useCardDetail,
   useStatementDetail,
@@ -74,7 +78,7 @@ export function CardDetailPage({ cardId }: { cardId: string }) {
       <section className="card card-lg empty">
         <StateArt name="sem-cartoes" />
         <h2 className="h-display">Cartão não encontrado</h2>
-        <p className="muted">Este cartão não existe no banco local ou foi removido.</p>
+        <p className="muted">Este cartão não existe neste computador ou foi removido.</p>
         <Link className="btn btn-neutral" href="/extratos/cartoes">
           Ver cartões
         </Link>
@@ -93,6 +97,7 @@ export function CardDetailPage({ cardId }: { cardId: string }) {
     <div className="stack-lg">
       <CardSummary card={card} reload={state.reload} />
       {card.feeWaiver && <FeeWaiver card={card} />}
+      <FutureInstalments card={card} />
       <Statements card={card} selected={current} onSelect={setSelected} reload={state.reload} />
       {current && <StatementPanel key={current} statementId={current} onChanged={state.reload} />}
       <Benefits card={card} reload={state.reload} />
@@ -185,6 +190,17 @@ function CardSummary({ card, reload }: { card: CardDetailPayload; reload: () => 
           <dd>{card.paymentAccount?.name ?? 'Não definida'}</dd>
         </div>
       </dl>
+
+      {card.availableLimit && (
+        <div className="stack-tight note">
+          <LimitMeter limit={card.availableLimit} />
+          <p className="small muted">
+            Conta o que falta pagar das faturas em aberto (<Money cents={card.availableLimit.openStatementsCents} />) e
+            as parcelas futuras previstas (<Money cents={card.availableLimit.projectedCents} />). Compras que ainda não
+            foram lançadas não entram; confira o disponível exato no app do banco.
+          </p>
+        </div>
+      )}
 
       {!card.isActive && (
         <p className="callout callout-info">
@@ -337,6 +353,55 @@ function FeeWaiver({ card }: { card: CardDetailPayload }) {
   );
 }
 
+/* ── Parcelas futuras ──────────────────────────────────────────── */
+
+function FutureInstalments({ card }: { card: CardDetailPayload }) {
+  if (card.projectedMonths.length === 0) return null;
+  const total = card.projectedMonths.reduce((sum, month) => sum + BigInt(month.amountCents), 0n);
+
+  return (
+    <section className="card" aria-labelledby="parcelas-futuras">
+      <div className="row-between">
+        <h2 className="h-display" id="parcelas-futuras">
+          Parcelas futuras
+        </h2>
+        <span className="chip chip-warn">Estimativa</span>
+      </div>
+      <p className="small muted">
+        Previstas a partir dos itens marcados como parcela, no dia de vencimento do cartão. Somam{' '}
+        <Money cents={total.toString()} />; as que vencem até o fim do mês entram no comprometido do Início. Quando a fatura de um mês é
+        cadastrada, o total dela substitui a previsão daquele mês.
+      </p>
+      <ul className="entity-list">
+        {card.projectedMonths.map((month) => (
+          <li key={month.dueDate}>
+            <span>
+              <strong>Vence em {formatDay(month.dueDate)}</strong>
+              <span className="small muted">
+                {month.count} {month.count === 1 ? 'parcela prevista' : 'parcelas previstas'}
+              </span>
+            </span>
+            <Money cents={month.amountCents} />
+          </li>
+        ))}
+      </ul>
+      <details>
+        <summary className="small">
+          Ver {card.projectedInstalments.length === 1 ? 'a parcela' : `as ${card.projectedInstalments.length} parcelas`}
+        </summary>
+        <ul className="list-plain small">
+          {card.projectedInstalments.map((instalment) => (
+            <li key={`${instalment.dueDate}-${instalment.description}-${instalment.installmentNumber}`}>
+              {shortDate(instalment.dueDate)} · {instalment.description} · parcela {instalment.installmentNumber} de{' '}
+              {instalment.installmentCount} · <Money cents={instalment.amountCents} />
+            </li>
+          ))}
+        </ul>
+      </details>
+    </section>
+  );
+}
+
 /* ── Faturas ───────────────────────────────────────────────────── */
 
 function Statements({
@@ -437,6 +502,9 @@ function NewStatementForm({
   const [estimated, setEstimated] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const submitKey = useSubmitKey();
+  // Parcelas previstas para o mês do vencimento escolhido: ajudam a estimar o total.
+  const projectedForDue = card.projectedMonths.find((month) => localDay(month.dueDate).slice(0, 7) === dueDate.slice(0, 7));
 
   const submit = async () => {
     const totalCents = toCents(total);
@@ -460,6 +528,7 @@ function NewStatementForm({
         dueDate,
         totalCents,
         isEstimated: estimated,
+        idempotencyKey: submitKey.key,
       });
       onDone(payload.statement.id);
     } catch (caught) {
@@ -489,6 +558,17 @@ function NewStatementForm({
           <input value={total} onChange={(event) => setTotal(event.target.value)} inputMode="decimal" placeholder="R$ 0,00" />
         </label>
       </div>
+      {projectedForDue && (
+        <p className="callout callout-info">
+          <i className="bi bi-info-circle" aria-hidden="true" />
+          <span className="small">
+            Há <Money cents={projectedForDue.amountCents} /> em{' '}
+            {projectedForDue.count === 1 ? 'parcela prevista' : `${projectedForDue.count} parcelas previstas`} para este
+            vencimento. Se a fatura ainda não fechou, inclua esse valor no total estimado: depois de cadastrada, a fatura
+            substitui a previsão.
+          </span>
+        </p>
+      )}
       <label className="check-field">
         <input type="checkbox" checked={estimated} onChange={(event) => setEstimated(event.target.checked)} />
         O total é uma estimativa (a fatura ainda não fechou)
@@ -829,9 +909,18 @@ function Items({ statement, busy, run }: { statement: Statement; busy: boolean; 
           </label>
           <label className="field">
             Parcela (opcional)
-            <input value={installment} onChange={(event) => setInstallment(event.target.value)} placeholder="2/10" />
+            <input
+              value={installment}
+              onChange={(event) => setInstallment(event.target.value)}
+              placeholder="2/10"
+              aria-describedby="parcela-ajuda"
+            />
           </label>
         </div>
+        <p className="small muted" id="parcela-ajuda">
+          Numa compra parcelada, informe a parcela desta fatura, como 2/10. As parcelas seguintes entram nas próximas
+          faturas como estimativa e reduzem o limite disponível.
+        </p>
         {error && <FormError>{error}</FormError>}
         <div className="row-tight">
           <button type="button" className="btn btn-sm btn-primary" onClick={submit} disabled={busy}>
@@ -1057,8 +1146,187 @@ function BenefitAmount({ benefit, value }: { benefit: Pick<BenefitRow, 'kind'>; 
   );
 }
 
+/* Regra de acúmulo: o que a pessoa lê no contrato do programa, convertido em
+   inteiro sem ponto flutuante. Cashback com até duas casas de porcentagem;
+   pontos e milhas com até três casas por unidade de moeda. */
+
+type RuleValues = { rate: string; currency: 'BRL' | 'USD'; usdRate: string };
+
+const EMPTY_RULE: RuleValues = { rate: '', currency: 'BRL', usdRate: '' };
+
+function ruleValuesOf(benefit: BenefitRow): RuleValues {
+  if (!benefit.earnRule) return EMPTY_RULE;
+  const decimals = benefit.kind === 'cashback' ? 2 : 3;
+  const usd = benefit.earnRule.usdRateCents;
+  return {
+    rate: fromScaled(benefit.earnRule.rate, decimals),
+    currency: benefit.earnRule.currency ?? 'BRL',
+    usdRate: usd ? fromScaled(Number(usd), 2) : '',
+  };
+}
+
+type RuleBody = { earnRate: number | null; earnCurrency: 'BRL' | 'USD' | null; earnUsdRateCents: string | null };
+
+/** Corpo da regra para a API, ou a mensagem de erro. Taxa vazia remove a regra. */
+function rulePayload(kind: BenefitRow['kind'], values: RuleValues): { body: RuleBody } | { error: string } {
+  if (values.rate.trim() === '') return { body: { earnRate: null, earnCurrency: null, earnUsdRateCents: null } };
+  if (kind === 'cashback') {
+    const bps = toScaled(values.rate, 2);
+    if (bps === null || bps < 1 || bps > 10_000) {
+      return { error: 'Informe o cashback em porcentagem, de 0,01 a 100, como 1,5.' };
+    }
+    return { body: { earnRate: bps, earnCurrency: null, earnUsdRateCents: null } };
+  }
+  const milli = toScaled(values.rate, 3);
+  const unit = kind === 'points' ? 'pontos' : 'milhas';
+  if (milli === null || milli < 1 || milli > 100_000) {
+    return { error: `Informe quantos ${unit} cada unidade gasta rende, como 2,2.` };
+  }
+  if (values.currency === 'BRL') return { body: { earnRate: milli, earnCurrency: 'BRL', earnUsdRateCents: null } };
+  const usdCents = toScaled(values.usdRate, 2);
+  if (usdCents === null || usdCents < 1) return { error: 'Informe a cotação do dólar em reais, como 5,40.' };
+  return { body: { earnRate: milli, earnCurrency: 'USD', earnUsdRateCents: String(usdCents) } };
+}
+
+function RuleFields({
+  kind,
+  values,
+  onChange,
+}: {
+  kind: BenefitRow['kind'];
+  values: RuleValues;
+  onChange: (next: RuleValues) => void;
+}) {
+  const unit = kind === 'points' ? 'Pontos' : 'Milhas';
+  return (
+    <fieldset className="fieldset-plain">
+      <legend className="small">Regra de acúmulo (opcional)</legend>
+      <p className="small muted">
+        Copie a regra do contrato do programa. Ela serve para estimar quanto a fatura atual rende; o programa decide o
+        crédito final.
+      </p>
+      <div className="field-row">
+        {kind === 'cashback' ? (
+          <label className="field">
+            Cashback sobre o gasto (%)
+            <input
+              value={values.rate}
+              onChange={(event) => onChange({ ...values, rate: event.target.value })}
+              inputMode="decimal"
+              placeholder="1,5"
+            />
+          </label>
+        ) : (
+          <>
+            <label className="field">
+              {unit} por unidade gasta
+              <input
+                value={values.rate}
+                onChange={(event) => onChange({ ...values, rate: event.target.value })}
+                inputMode="decimal"
+                placeholder="2,2"
+              />
+            </label>
+            <label className="field">
+              Unidade do gasto
+              <select
+                value={values.currency}
+                onChange={(event) => onChange({ ...values, currency: event.target.value as RuleValues['currency'] })}
+              >
+                <option value="BRL">Por real gasto</option>
+                <option value="USD">Por dólar gasto</option>
+              </select>
+            </label>
+            {values.currency === 'USD' && (
+              <label className="field">
+                Cotação do dólar (R$)
+                <input
+                  value={values.usdRate}
+                  onChange={(event) => onChange({ ...values, usdRate: event.target.value })}
+                  inputMode="decimal"
+                  placeholder="5,40"
+                />
+              </label>
+            )}
+          </>
+        )}
+      </div>
+    </fieldset>
+  );
+}
+
+function ruleText(benefit: BenefitRow): string | null {
+  const rule = benefit.earnRule;
+  if (!rule) return null;
+  if (benefit.kind === 'cashback') return `${fromScaled(rule.rate, 2)}% do gasto em cashback`;
+  const unit = benefit.kind === 'points' ? 'pontos' : 'milhas';
+  if (rule.currency === 'USD') {
+    const quote = rule.usdRateCents ? ` (dólar a R$ ${fromScaled(Number(rule.usdRateCents), 2)})` : '';
+    return `${fromScaled(rule.rate, 3)} ${unit} por dólar gasto${quote}`;
+  }
+  return `${fromScaled(rule.rate, 3)} ${unit} por real gasto`;
+}
+
+function BenefitEarning({ benefit }: { benefit: BenefitRow }) {
+  const text = ruleText(benefit);
+  if (!text) return null;
+  const estimate = benefit.estimate;
+  const which =
+    estimate?.basisStatus === 'open'
+      ? `da fatura que vence em ${shortDate(estimate.basisDueDate)}`
+      : `da última fatura, que venceu em ${shortDate(estimate?.basisDueDate ?? null)}`;
+  return (
+    <>
+      <span className="small muted">Regra informada: {text}.</span>
+      {estimate === null && <span className="small muted">Cadastre uma fatura para ver a estimativa.</span>}
+      {estimate && estimate.amount !== null && (
+        <span className="small">
+          Estimativa {which}: cerca de <BenefitAmount benefit={benefit} value={estimate.amount} />, sobre{' '}
+          <Money cents={estimate.spendCents} /> em compras. O valor creditado pelo programa pode ser diferente.
+        </span>
+      )}
+    </>
+  );
+}
+
+function RuleEditor({ benefit, onDone, onCancel }: { benefit: BenefitRow; onDone: () => void; onCancel: () => void }) {
+  const [values, setValues] = useState<RuleValues>(ruleValuesOf(benefit));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    const built = rulePayload(benefit.kind, values);
+    if ('error' in built) return setError(built.error);
+    setBusy(true);
+    setError(null);
+    try {
+      await callApi('PATCH', `/api/card-benefits/${benefit.id}`, { json: built.body });
+      onDone();
+    } catch (caught) {
+      setError(errorText(caught, 'A regra de acúmulo não pôde ser salva.'));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="subform">
+      <RuleFields kind={benefit.kind} values={values} onChange={setValues} />
+      {error && <FormError>{error}</FormError>}
+      <div className="row-tight">
+        <button type="button" className="btn btn-sm btn-primary" onClick={submit} disabled={busy}>
+          {busy ? 'Salvando…' : values.rate.trim() ? 'Salvar regra' : 'Remover regra'}
+        </button>
+        <button type="button" className="btn btn-sm btn-neutral" onClick={onCancel} disabled={busy}>
+          Cancelar
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function Benefits({ card, reload }: { card: CardDetailPayload; reload: () => void }) {
   const [creating, setCreating] = useState(false);
+  const [editingRule, setEditingRule] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1135,9 +1403,30 @@ function Benefits({ card, reload }: { card: CardDetailPayload; reload: () => voi
                     </span>
                   )}
                   {expired && <span className="chip chip-err">Data de expiração passou</span>}
+                  <BenefitEarning benefit={benefit} />
+                  {editingRule === benefit.id && (
+                    <RuleEditor
+                      benefit={benefit}
+                      onDone={() => {
+                        setEditingRule(null);
+                        reload();
+                      }}
+                      onCancel={() => setEditingRule(null)}
+                    />
+                  )}
                 </span>
                 <span className="stack-tight right">
                   <BenefitAmount benefit={benefit} value={benefit.balance} />
+                  {editingRule !== benefit.id && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-quiet"
+                      disabled={busy}
+                      onClick={() => setEditingRule(benefit.id)}
+                    >
+                      {benefit.earnRule ? 'Alterar regra' : 'Informar regra'}
+                    </button>
+                  )}
                   <button type="button" className="btn btn-sm btn-quiet" disabled={busy} onClick={() => remove(benefit)}>
                     Remover
                   </button>
@@ -1157,8 +1446,10 @@ function BenefitForm({ cardId, onDone, onCancel }: { cardId: string; onDone: () 
   const [balance, setBalance] = useState('');
   const [expiring, setExpiring] = useState('');
   const [expiresOn, setExpiresOn] = useState('');
+  const [rule, setRule] = useState<RuleValues>(EMPTY_RULE);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const submitKey = useSubmitKey();
 
   const parse = (raw: string) => (kind === 'cashback' ? toCents(raw) : toUnits(raw));
 
@@ -1168,6 +1459,8 @@ function BenefitForm({ cardId, onDone, onCancel }: { cardId: string; onDone: () 
     if (balanceValue === null) return setError(kind === 'cashback' ? 'Informe o saldo em reais.' : 'Informe o saldo como número inteiro.');
     const expiringValue = expiring.trim() ? parse(expiring) : null;
     if (expiring.trim() && expiringValue === null) return setError('O saldo que expira não é um valor válido.');
+    const builtRule = rulePayload(kind, rule);
+    if ('error' in builtRule) return setError(builtRule.error);
     setBusy(true);
     setError(null);
     try {
@@ -1177,6 +1470,8 @@ function BenefitForm({ cardId, onDone, onCancel }: { cardId: string; onDone: () 
         balance: balanceValue,
         expiringBalance: expiringValue,
         expiresOn: expiresOn || null,
+        ...builtRule.body,
+        idempotencyKey: submitKey.key,
       });
       onDone();
     } catch (caught) {
@@ -1224,6 +1519,7 @@ function BenefitForm({ cardId, onDone, onCancel }: { cardId: string; onDone: () 
           <input type="date" value={expiresOn} onChange={(event) => setExpiresOn(event.target.value)} />
         </label>
       </div>
+      <RuleFields kind={kind} values={rule} onChange={setRule} />
       {error && <FormError>{error}</FormError>}
       <div className="row-tight">
         <button type="button" className="btn btn-sm btn-primary" onClick={submit} disabled={busy}>

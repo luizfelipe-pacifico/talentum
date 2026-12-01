@@ -24,7 +24,7 @@ declare global {
       setTheme?: (theme: 'light' | 'dark', surface: 'bar' | 'page') => void;
       onStateChange?: (callback: (state: { maximized: boolean; fullscreen: boolean }) => void) => () => void;
       bootstrapSecret: () => Promise<string | null>;
-      installUpdate?: (version: string) => Promise<{ status: 'installing' | 'refused' | 'failed' | 'busy' | 'unsupported-platform'; reason?: string }>;
+      installUpdate?: (version: string) => Promise<{ status: 'installing' | 'refused' | 'failed' | 'busy' | 'unsupported-platform'; reason?: string; minimumVersion?: string }>;
       cloudAccount?: {
         status: () => Promise<CloudAccountStatus>;
         signIn: () => Promise<CloudAccountStatus>;

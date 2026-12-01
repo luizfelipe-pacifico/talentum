@@ -1,6 +1,6 @@
 # ADR 0003 — Local device cryptographic key
 
-- Status: accepted, with a planned evolution to the operating-system vault
+- Status: accepted; amended 2026-11-30 (key file wrapped under the vault key, see the amendment at the end)
 - Date: 2026-09-12
 
 ## Context
@@ -70,3 +70,14 @@ This framing is consistent with [SECURITY.md](../SECURITY.md), which handles "th
 - no collision between types for the same digits;
 - reversible encryption with a fresh nonce per operation;
 - tampered content failing the authentication tag instead of returning garbage.
+
+## Amendment (2026-11-30): the key file is wrapped under the vault key
+
+Since [ADR 0009](0009-local-vault-and-encrypted-database.md) the database is encrypted and opens only with the vault password, but this key file stayed in cleartext next to it, so a copy of the data folder still yielded the key without the password (SECURITY Open item 28). Option A of this ADR (a key derived from a password) became possible once the vault existed, and is now applied without changing the stored identifiers:
+
+- **Format.** `talentum-local.key` holds a fixed 8-byte header (`TLDKEY02`), a 12-byte IV, the 16-byte GCM tag and the 32-byte master key encrypted with AES-256-GCM under the HKDF subkey `device-key` of the vault's data-encryption key (DEK), with fixed associated data. The master key itself, and the `pix-index` and `pix-value` subkeys derived from it, do not change.
+- **Use.** `src/server/local-key.ts` reads or creates the key only while the vault is unlocked (`VAULT_LOCKED` otherwise) and drops its cache on lock. A file in the earlier 32-byte cleartext format is read and rewritten wrapped (temporary file and `rename`) on first use and by `openDatabase` at every unlock, after a scheduled restore, which may bring back a cleartext file from a restore point made before this change. A wrapped file that the current DEK cannot open belongs to a database that no longer opens (vault created again); it is kept as `talentum-local.key.unreadable-<time>`, never deleted, and a new key is created when one is needed.
+- **Backups.** Restore points copy the wrapped file (same vault, same DEK). The passphrase-encrypted backup carries the cleartext key inside its ciphertext, as it did before, so it can be restored into a vault with another DEK; the restore stages the key already wrapped under the current DEK.
+- **What changes in the protection.** A copy of the data folder without the vault password no longer yields the key. Unchanged: while the app is unlocked the key is in backend memory, and cleartext copies made before this change may remain in old restore points, on SSD blocks and in synced folders.
+- **Option B (operating-system vault)** is no longer needed for this threat and is not planned.
+- Verification: `tests/regression/device-key-readable-without-unlock.test.mjs` (new keys are wrapped; locked, the key is neither used nor created; a cleartext file, current or restored, is wrapped at unlock with the same key; a file wrapped by another DEK is set aside), plus `tests/pix.test.mjs` run with an unlocked vault.

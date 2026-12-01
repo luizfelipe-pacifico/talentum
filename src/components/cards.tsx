@@ -7,7 +7,7 @@ import { ApiError, postJson } from '@/lib/api-client';
 import { formatCents, formatDay } from '@/lib/format';
 import { StateArt } from '@/components/state-art';
 import { useAccounts } from '@/hooks/use-accounts';
-import { toCents, useCards, type CardListRow } from '@/hooks/use-cards';
+import { toCents, useCards, type AvailableLimit, type CardListRow } from '@/hooks/use-cards';
 
 /* Cartões de crédito (Stage 8, docs/PRODUCT.md).
 
@@ -47,7 +47,7 @@ export function QueryError({ what, retry }: { what: string; retry: () => void })
   return (
     <section className="card card-lg empty error-state" role="alert">
       <StateArt name="falha-consulta" />
-      <h2 className="h-display">Não foi possível consultar o banco local</h2>
+      <h2 className="h-display">Não foi possível consultar seus dados</h2>
       <p className="muted">Nenhum dado de {what} é exibido enquanto a consulta não responder.</p>
       <button type="button" className="btn btn-neutral" onClick={retry}>
         <i className="bi bi-arrow-clockwise" aria-hidden="true" />
@@ -68,6 +68,49 @@ export function FormError({ children }: { children: ReactNode }) {
       {children}
     </p>
   );
+}
+
+/**
+ * Limite disponível estimado, com a barra de uso. A palavra "estimado" fica no
+ * rótulo: compras do ciclo que ainda não foram lançadas não entram na conta.
+ */
+export function LimitMeter({ limit }: { limit: AvailableLimit }) {
+  const total = BigInt(limit.limitCents);
+  const used = BigInt(limit.usedCents);
+  const available = BigInt(limit.availableCents);
+  const percent = total > 0n ? Number(((used > total ? total : used) * 100n) / total) : 100;
+
+  return (
+    <div className="stack-tight">
+      {available >= 0n ? (
+        <span className="small">
+          <span className="muted">Limite disponível estimado</span>{' '}
+          <Money cents={limit.availableCents} /> <span className="muted">de</span> <Money cents={limit.limitCents} />
+        </span>
+      ) : (
+        <span className="small">
+          <strong className="figure-negative">Acima do limite:</strong> o uso estimado passa o limite em{' '}
+          <Money cents={(-available).toString()} />.
+        </span>
+      )}
+      <div
+        className="bar"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        aria-label="Uso estimado do limite"
+      >
+        <div className="bar-fill" style={{ width: `${percent}%` }} />
+      </div>
+    </div>
+  );
+}
+
+/** Chave de idempotência do formulário: uma por formulário aberto. */
+export function useSubmitKey() {
+  const [key, setKey] = useState(() => crypto.randomUUID());
+  return { key, rotate: () => setKey(crypto.randomUUID()) };
 }
 
 /** Dia do mês digitado (1 a 31), ou `null` vazio. `undefined` quando inválido. */
@@ -104,11 +147,7 @@ function CardTile({ card }: { card: CardListRow }) {
             Nenhuma fatura em aberto. Próximo vencimento: {formatDay(card.nextCycle.dueDate)}.
           </span>
         )}
-        {card.limitCents && (
-          <span className="small muted">
-            Limite <Money cents={card.limitCents} />
-          </span>
-        )}
+        {card.availableLimit && <LimitMeter limit={card.availableLimit} />}
       </Link>
     </li>
   );
@@ -129,7 +168,7 @@ export function CardsPage() {
       <section className="card card-lg empty">
         <StateArt name="sem-cartoes" />
         <h2 className="h-display">Configure o perfil antes dos cartões</h2>
-        <p className="muted">Os cartões pertencem ao perfil local, criado no onboarding.</p>
+        <p className="muted">Os cartões pertencem ao perfil deste computador, criado no primeiro acesso.</p>
         <Link className="btn btn-primary" href="/onboarding">
           Configurar perfil
         </Link>
@@ -379,6 +418,7 @@ function NewCardForm({ onCancel }: { onCancel: () => void }) {
   const [values, setValues] = useState<CardFormValues>(EMPTY_CARD_FORM);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const submitKey = useSubmitKey();
 
   const submit = async () => {
     const built = cardPayload(values);
@@ -392,6 +432,7 @@ function NewCardForm({ onCancel }: { onCancel: () => void }) {
       const body = {
         ...built.body,
         ...(values.institutionName.trim() ? { institutionName: values.institutionName.trim() } : {}),
+        idempotencyKey: submitKey.key,
       };
       const payload = await postJson<{ card: { id: string } }>('/api/cards', body);
       router.push(`/extratos/cartoes/${payload.card.id}`);

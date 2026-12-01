@@ -26,6 +26,36 @@ export const MAX_DESCRIPTION_CHARS = 300;
 /** Teto de tempo de parsing, em milissegundos. */
 export const PARSE_TIMEOUT_MS = 10_000;
 
+/* ── CSV e OFX ───────────────────────────────────────────────────
+   A inspeção de texto roda numa thread isolada, como a do PDF
+   (`inspect-file.ts`). O prazo cooperativo `PARSE_TIMEOUT_MS` vale dentro da
+   thread; os números abaixo valem do lado do servidor. */
+
+/**
+ * Folga do prazo duro sobre o prazo cooperativo da requisição, em
+ * milissegundos. Cobre a partida da thread; vencida a folga, o servidor
+ * encerra a thread com `terminate()` mesmo no meio de uma linha.
+ */
+export const TEXT_WORKER_GRACE_MS = 2_000;
+
+/** Teto do prazo duro da thread de CSV e OFX, em milissegundos. */
+export const TEXT_WORKER_TIMEOUT_MS = PARSE_TIMEOUT_MS + TEXT_WORKER_GRACE_MS;
+
+/**
+ * Teto do heap da thread de CSV e OFX, em MiB. O maior arquivo aceito (8 MiB)
+ * vira até 16 MiB de texto UTF-16, mais linhas e campos; 256 MiB sobra.
+ */
+export const TEXT_WORKER_MAX_OLD_GENERATION_MB = 256;
+
+/** Teto da geração jovem do heap da thread de CSV e OFX, em MiB. */
+export const TEXT_WORKER_MAX_YOUNG_GENERATION_MB = 32;
+
+/** Teto da pilha da thread de CSV e OFX, em MiB. */
+export const TEXT_WORKER_STACK_MB = 4;
+
+/** Threads de CSV e OFX ao mesmo tempo. As demais esperam a vez. */
+export const MAX_TEXT_WORKERS = 2;
+
 /** Linhas devolvidas na prévia. A prévia é amostra, não o lote inteiro. */
 export const PREVIEW_ROWS = 12;
 

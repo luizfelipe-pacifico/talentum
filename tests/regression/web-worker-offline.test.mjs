@@ -16,7 +16,12 @@ test('Worker inacessível vira 503 controlado, não exceção', async () => {
   };
   const response = await fetchWorker('http://127.0.0.1:1/api/me', {}, offline);
   assert.equal(response.status, 503);
-  assert.deepEqual(await response.json(), { error: { code: 'WORKER_UNAVAILABLE' } });
+  // Formato único de erro (docs/ARCHITECTURE.md, §5.1): código, mensagem segura e identificador de correlação.
+  const body = await response.json();
+  assert.deepEqual(Object.keys(body.error).sort(), ['code', 'message', 'requestId']);
+  assert.equal(body.error.code, 'WORKER_UNAVAILABLE');
+  assert.match(body.error.requestId, /^req_[0-9a-f]{32}$/);
+  assert.equal(response.headers.get('X-Request-Id'), body.error.requestId);
 });
 
 test('Worker acessível devolve a resposta original', async () => {
@@ -41,7 +46,7 @@ test('logout apaga os cookies mesmo quando o Worker falha', async () => {
 test('concessão de download sem formulário responde 400, não 500', async () => {
   const grant = await read('apps/web/src/app/api/releases/[releaseId]/download-grants/route.ts');
   assert.match(grant, /formData\(\)\.catch\(/);
-  assert.match(grant, /status:400/);
+  assert.match(grant, /bffError\('INVALID_ARTIFACT', 400\)/);
 });
 
 test('a LP avisa quando o login falha ou é cancelado', async () => {

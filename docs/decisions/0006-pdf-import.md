@@ -41,7 +41,7 @@ Option C.
 - PDF import works offline, inside the existing limits, contracts and tests; the inspect route and the batch route accept PDF without a new endpoint, and card statements can import items from PDF too.
 - Scanned PDFs (images without a text layer) produce no lines and are refused with `NO_ROWS`. OCR is out of scope.
 - Generic readers cover tabular layouts with Brazilian number format. Statements with columns in another order, with dates split across lines, or with values in another format need a dedicated reader, added as described in [ARCHITECTURE.md](../ARCHITECTURE.md), §2.5.
-- **Current (amendment below):** extraction runs in an isolated worker thread with memory limits and a hard deadline that preempts even a synchronous PDF.js step. The CSV and OFX parsers are still in the request process ([SECURITY.md](../SECURITY.md), Open item 16).
+- **Current (amendments below):** extraction runs in an isolated worker thread with memory limits and a hard deadline that preempts even a synchronous PDF.js step. Since 2026-11-30 the CSV and OFX parsers run the same way ([SECURITY.md](../SECURITY.md), Open item 16, resolved).
 - **Open:** the active-content warning scans raw bytes and misses markers inside compressed object streams. It is informational; the protection is that nothing is ever executed.
 
 ## Amendment (2026-11-20): parsing in an isolated worker thread
@@ -72,3 +72,23 @@ The first version ran PDF.js in the local server process, the same process that 
 - **Open:** a separate process (the `child_process` option) would also contain native-code defects, including `@napi-rs/canvas` where it is installed.
 - The person sees a specific message for each new outcome (`PDF_TOO_COMPLEX`, `PDF_READER_FAILED`) and is told that nothing was imported.
 - Coverage: `tests/import-pdf-worker.test.mjs`.
+
+## Amendment (2026-11-30): CSV and OFX in the same kind of thread
+
+### Context
+
+After the first amendment, CSV and OFX inspection still ran in the server thread that holds the vault key. Its deadline was only cooperative, checked between phases and every 256 rows. A synchronous step that never ended inside one row (a parser defect, a pathological expression) held the event loop without limit, and no other request was answered meanwhile. `tests/regression/csv-ofx-parsers-run-in-request-process.test.mjs` showed that the event loop made zero ticks while a 19,000-row file was read, and that no supervisor existed.
+
+### Decision
+
+Reuse the PDF decision instead of adding a second mechanism. The supervision moved out of `pdf/extract.ts` into `src/server/import/isolated-worker.ts`: thread options, per-kind slots, hard deadline with `terminate()`, drained output, and a single reply passed to the caller's validator. PDF keeps its codes and limits. `src/server/import/inspect-file.ts` runs `inspect-worker.ts`, which calls the unchanged pure `inspectStatement`. The input is a transferred copy of the bytes plus the validated dialect, mapping and deadline. The limits are 256/32/4 MiB, at most two threads, and a hard deadline of the remaining request deadline plus 2 s, capped at 12 s. The reply is checked by a strict schema with `Date` and `bigint` types and format coherence checks. Failures map to `PARSE_TIMEOUT`, `PARSE_TOO_COMPLEX` (413) and `PARSE_FAILED` (422). Every import route, including the re-read with a saved mapping, goes through `inspectStatementFile`.
+
+A thread was chosen over a child process for the reasons in the first amendment: CSV and OFX parsing is pure JavaScript with no native module, so the address-space limit matters less here than for PDF.
+
+### Consequences
+
+- A hostile CSV or OFX can cost at most one thread's memory and 12 seconds. The server keeps answering, and the vault key is not among the thread's inputs.
+- Each CSV or OFX inspection pays a thread start: about 20 to 50 ms for a small file against the built server (measured on 2026-11-30). A 19,000-row file is read in a few hundred milliseconds while the server keeps answering.
+- `inspectStatement` stays pure and synchronous. Unit tests import it directly; the server never calls it in process.
+- The worker chunk is emitted next to the PDF one in `server/chunks/` and reaches the standalone output through the existing copy in `scripts/desktop-prepare.mjs` and the `Dockerfile`. This was checked on 2026-11-30 with `pnpm desktop:prepare` and a CSV, OFX and PDF import against the standalone server started outside the repository.
+- Coverage: `tests/import-inspect-worker.test.mjs` and the regression test above.

@@ -55,7 +55,7 @@ const CLOUD_ENDPOINTS = Object.freeze({
 });
 
 /** Versões de Termos e Privacidade aceitas no login. Iguais a LEGAL_VERSIONS em cloudflare/src/env.ts. */
-const LEGAL_VERSIONS = Object.freeze({ terms: '2026-11-20', privacy: '2026-11-21' });
+const LEGAL_VERSIONS = Object.freeze({ terms: '2026-11-30', privacy: '2026-11-30' });
 
 /** Caminho fixo do loopback exigido pelo Worker (isLoopbackRedirect). */
 const CALLBACK_PATH = '/callback';
@@ -219,10 +219,14 @@ function createCloudAuth(deps) {
   let signInFlight = null;
   let refreshFlight = null;
 
-  /** O sistema tem cofre de credenciais de verdade? No Linux, `basic_text` não conta. */
-  function persistent() {
+  /**
+   * O sistema tem cofre de credenciais de verdade? No Linux, `basic_text` não conta.
+   * Só a API assíncrona do `safeStorage`: a síncrona foi depreciada no Electron 45
+   * e sai no 46. O selo da API antiga continua legível pela nova.
+   */
+  async function persistent() {
     try {
-      if (!deps.safeStorage.isEncryptionAvailable()) return false;
+      if (!(await deps.safeStorage.isAsyncEncryptionAvailable())) return false;
       const backend = deps.safeStorage.getSelectedStorageBackend?.();
       return backend !== 'basic_text';
     } catch {
@@ -233,10 +237,11 @@ function createCloudAuth(deps) {
   async function load() {
     if (loaded) return;
     loaded = true;
-    if (!persistent()) return;
+    if (!(await persistent())) return;
     try {
       const sealed = await fs.readFile(file);
-      const parsed = JSON.parse(deps.safeStorage.decryptString(sealed));
+      const opened = await deps.safeStorage.decryptStringAsync(sealed);
+      const parsed = JSON.parse(opened.result);
       if (isOpaque(parsed.refreshToken))
         session = {
           refreshToken: parsed.refreshToken,
@@ -244,14 +249,16 @@ function createCloudAuth(deps) {
           accessExpiresAt: 0,
           displayName: typeof parsed.displayName === 'string' ? parsed.displayName.slice(0, 40) : null,
         };
+      // O sistema trocou a chave do cofre: sela de novo com a atual.
+      if (session && opened.shouldReEncrypt) await save();
     } catch {
       /* sem sessão salva, ou cofre do sistema trocado: segue desconectado */
     }
   }
 
   async function save() {
-    if (!persistent() || !session) return;
-    const sealed = deps.safeStorage.encryptString(JSON.stringify({ refreshToken: session.refreshToken, displayName: session.displayName }));
+    if (!session || !(await persistent())) return;
+    const sealed = await deps.safeStorage.encryptStringAsync(JSON.stringify({ refreshToken: session.refreshToken, displayName: session.displayName }));
     const temporary = `${file}.${base64url(randomBytes(6))}.tmp`;
     await fs.writeFile(temporary, sealed, { mode: 0o600, flag: 'wx' });
     await fs.rename(temporary, file);
@@ -323,7 +330,7 @@ function createCloudAuth(deps) {
   async function status() {
     if (!origin) return { available: false, connected: false, persistent: false, displayName: null };
     await load();
-    return { available: true, connected: session !== null, persistent: persistent(), displayName: session?.displayName ?? null };
+    return { available: true, connected: session !== null, persistent: await persistent(), displayName: session?.displayName ?? null };
   }
 
   async function signIn() {

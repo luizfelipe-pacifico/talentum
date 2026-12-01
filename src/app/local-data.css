@@ -272,7 +272,7 @@
   min-width: min(100%, 200px);
 }
 
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   .timeline-filters .field {
     flex: 1 1 100%;
   }

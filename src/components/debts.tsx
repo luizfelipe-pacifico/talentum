@@ -508,7 +508,7 @@ export function DebtsPage() {
   const { payload } = state;
   if (!payload.hasProfile) {
     return (
-      <EmptyState art="perfil-vazio" title="Primeiro acesso não concluído" text="As dívidas ficam no seu perfil local. Conclua o primeiro acesso para cadastrar a primeira.">
+      <EmptyState art="perfil-vazio" title="Primeiro acesso não concluído" text="As dívidas ficam no perfil deste computador. Conclua o primeiro acesso para cadastrar a primeira.">
         <Link className="btn btn-primary" href="/onboarding">
           Concluir primeiro acesso
         </Link>
@@ -644,6 +644,7 @@ type SurvivalPayload =
       survival: Survival;
       categories: { id: string; name: string; isEssential: boolean }[];
       periods: { month: string; observedDays: number | null; essentialCents: string; nonEssentialCents: string; uncategorizedCents: string; byCategory: { categoryId: string; cents: string }[] }[];
+      accountsInOtherCurrency: number;
     };
 
 function SplitTable({ period, current }: { period: Extract<SurvivalPayload, { hasProfile: true }>['periods'][number]; current: boolean }) {
@@ -832,6 +833,12 @@ export function SurvivalPage() {
               <p className="callout callout-info small">
                 <i className="bi bi-info-circle" aria-hidden="true" />
                 <span>Nenhuma categoria marcada como essencial ainda. Marque abaixo para separar os gastos.</span>
+              </p>
+            )}
+            {payload.accountsInOtherCurrency > 0 && (
+              <p className="small muted">
+                Só contas em real. {plural(payload.accountsInOtherCurrency, 'conta em outra moeda ficou', 'contas em outra moeda ficaram')} de fora
+                destes gastos.
               </p>
             )}
             <div className="split-grid">

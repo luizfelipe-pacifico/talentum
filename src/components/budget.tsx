@@ -55,6 +55,7 @@ type Payload =
       expenseCents: string;
       surplusCents: string;
       previousMonthLimits: number;
+      accountsInOtherCurrency: number;
     };
 
 const STATUS: Record<Status, { label: string; icon: string; chip: string }> = {
@@ -440,6 +441,13 @@ export function BudgetPage() {
         </dl>
 
         <CoverageNotice payload={payload} />
+
+        {payload.accountsInOtherCurrency > 0 && (
+          <p className="small muted">
+            Só contas em real. {plural(payload.accountsInOtherCurrency, 'conta em outra moeda ficou', 'contas em outra moeda ficaram')} de fora do
+            realizado e da média.
+          </p>
+        )}
 
         {!hasLimits && payload.previousMonthLimits > 0 && (
           <div className="row-tight">

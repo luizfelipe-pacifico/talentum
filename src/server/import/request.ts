@@ -141,7 +141,12 @@ export const IMPORT_ERROR_MESSAGES: Record<string, string> = {
   FILE_MISSING: 'Nenhum arquivo foi recebido.',
   FILE_TOO_LARGE: 'O arquivo excede o tamanho máximo aceito.',
   LENGTH_REQUIRED: 'O envio não informou o tamanho do arquivo.',
-  PARSE_TIMEOUT: 'A leitura do arquivo demorou além do limite. Confira se é um extrato em CSV ou OFX.',
+  PARSE_TIMEOUT:
+    'A leitura do arquivo passou do tempo limite e foi interrompida. Nada foi importado. Confira se é o extrato em CSV ou OFX baixado no site ou aplicativo do banco.',
+  PARSE_TOO_COMPLEX:
+    'O arquivo exigiu mais memória do que o importador permite, e a leitura foi interrompida. Nada foi importado. Confira se é o extrato em CSV ou OFX baixado no site ou aplicativo do banco.',
+  PARSE_FAILED:
+    'Não foi possível ler o arquivo: a leitura parou antes do fim. Nada foi importado. Baixe o extrato de novo no site ou aplicativo do banco e tente outra vez.',
   EMPTY_FILE: 'O arquivo está vazio.',
   BINARY_CONTENT: 'O arquivo não é um extrato em texto.',
   UNREADABLE_ENCODING: 'A codificação do arquivo não pôde ser interpretada.',
@@ -180,4 +185,6 @@ export const CLIENT_ERROR_STATUS: Record<string, number> = {
   PDF_TOO_COMPLEX: 413,
   PDF_READER_FAILED: 422,
   PARSE_TIMEOUT: 422,
+  PARSE_TOO_COMPLEX: 413,
+  PARSE_FAILED: 422,
 };

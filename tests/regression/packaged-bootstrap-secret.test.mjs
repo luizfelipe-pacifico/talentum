@@ -21,7 +21,11 @@ test('o renderer recebe o segredo de bootstrap por IPC confiável', async () => 
   assert.doesNotMatch(preload, /process\.env\.TALENTUM_LOCAL_BOOTSTRAP_SECRET/, 'o preload não enxerga o ambiente do servidor');
   assert.match(preload, /bootstrapSecret:\s*\(\)\s*=>\s*ipcRenderer\.invoke\('app:bootstrap-secret'\)/);
   assert.match(main, /ipcMain\.handle\('app:bootstrap-secret',\s*\(event\)\s*=>\s*\(?trustedSender\(event\)\s*\?\s*bootstrapSecret/);
-  assert.match(main, /TALENTUM_LOCAL_BOOTSTRAP_SECRET:\s*bootstrapSecret/, 'o servidor e a janela usam o mesmo segredo');
+  // O servidor e a janela usam o mesmo segredo; ao servidor ele vai por mensagem ao processo utilitário.
+  assert.match(main, /startBackend\(\{[\s\S]{0,400}secret: bootstrapSecret/, 'o servidor e a janela usam o mesmo segredo');
+  const backend = await read('electron/backend.cjs');
+  assert.match(backend, /child\.postMessage\(\{ type: 'start', secret \}\)/);
+  assert.match(await read('electron/backend-entry.cjs'), /process\.env\.TALENTUM_LOCAL_BOOTSTRAP_SECRET = message\.secret/);
   assert.doesNotMatch(main, /additionalArguments[\s\S]{0,80}bootstrap/i);
   assert.match(client, /await window\.talentumWindow\?\.bootstrapSecret\?\.\(\)/);
 });

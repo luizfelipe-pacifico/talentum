@@ -1,6 +1,8 @@
 /* Talentum: sistema visual.
-   Tokens e classes derivados de docs/DESIGN-SYSTEM.md. Cores semânticas ainda são
-   propostas: validar contraste antes de tratá-las como normativas. */
+   Tokens e classes derivados de docs/DESIGN-SYSTEM.md. As cores de estado
+   (--ok, --warn, --err, --info e os fundos suaves) são normativas desde
+   30/11/2026: medidas nos dois temas por
+   tests/regression/status-tokens-contrast.test.mjs. */
 
 :root {
   --parchment: #f4f1ea;
@@ -28,7 +30,8 @@
   --amber-text-hover: #75491c;
 
   --ok: #4a6741;
-  --warn: #8a6d1b;
+  /* #8a6d1b media 4,05:1 sobre --sunken e 4,23:1 sobre --warn-s. */
+  --warn: #7d6217;
   --err: #8b1e1e;
   --info: #3e5c76;
   --ok-s: #e9efe6;
@@ -220,9 +223,12 @@ textarea {
 
 .shell {
   display: grid;
-  grid-template-columns: var(--sidebar-w, 248px) minmax(0, 1fr);
+  /* A coluna do menu cresce com a área segura da esquerda (entalhe, margem da TV). */
+  grid-template-columns: calc(var(--sidebar-w, 248px) + var(--inset-left)) minmax(0, 1fr);
   height: 100vh;
+  height: 100dvh;
   min-height: 100vh;
+  min-height: 100dvh;
   overflow: hidden;
   background: var(--bg);
 }
@@ -240,6 +246,9 @@ textarea {
   overflow-y: auto;
   overflow-x: hidden;
   padding: 32px 24px 64px;
+  padding-right: calc(24px + var(--inset-right));
+  padding-bottom: calc(64px + var(--inset-content-bottom));
+  padding-left: calc(24px + var(--inset-main-left));
 }
 
 .content-inner {
@@ -323,6 +332,9 @@ textarea {
   flex-direction: column;
   gap: 8px;
   padding: 20px 12px;
+  padding-top: calc(20px + var(--inset-top));
+  padding-bottom: calc(20px + var(--inset-bottom));
+  padding-left: calc(12px + var(--inset-left));
   min-height: 0;
   overflow: hidden;
   border-right: 1px solid var(--line);
@@ -992,10 +1004,13 @@ html.platform-win32 .topbar {
    no menu, como o Finder, o Gmail e o Material fazem quando falta altura. As
    sete áreas cabem sem rolar; alvo de clique continua com 34 px.
    tests/regression/sidebar-cut-on-short-tv.test.mjs */
-@media (min-width: 601px) and (max-height: 640px) {
+@media (min-width: 600px) and (max-height: 640px) {
   .sidebar {
     gap: 4px;
     padding: 12px 12px;
+    padding-top: calc(12px + var(--inset-top));
+    padding-bottom: calc(12px + var(--inset-bottom));
+    padding-left: calc(12px + var(--inset-left));
   }
 
   .sidebar-brand {
@@ -1036,6 +1051,9 @@ html.platform-win32 .topbar {
   border-bottom: 1px solid var(--line);
   min-height: 84px;
   padding: 12px 16px 12px 24px;
+  padding-top: calc(12px + var(--inset-top));
+  padding-right: calc(16px + var(--inset-right));
+  padding-left: calc(24px + var(--inset-main-left));
   box-shadow: var(--shadow-sm);
   z-index: 2;
 }
@@ -1221,7 +1239,7 @@ html.platform-win32 .topbar {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 700;
 }
 
@@ -1553,13 +1571,14 @@ html.platform-win32 .topbar {
   color: var(--ink2);
   border-radius: var(--radius-sm);
   padding: 3px 8px;
-  font-size: 11px;
+  /* Mínimo de 12 px (docs/DESIGN-SYSTEM.md); tests/regression/chip-text-below-12px.test.mjs. */
+  font-size: 12px;
   font-weight: 700;
   margin: 0;
 }
 
 .chip i {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .chip-ok {
@@ -2261,8 +2280,8 @@ kbd {
 }
 
 @media (max-width: 1180px) {
-  .topbar { padding-inline: 22px; }
-  .content { padding: 24px 22px 48px; }
+  .topbar { padding-inline: calc(22px + var(--inset-main-left)) calc(22px + var(--inset-right)); }
+  .content { padding: 24px calc(22px + var(--inset-right)) calc(48px + var(--inset-content-bottom)) calc(22px + var(--inset-main-left)); }
   .topbar .chip:not(.chip-info), .avatar-button > span:not(.avatar) { display: none; }
   .segmented button { font-size: 0; gap: 0; }
   .segmented button i { font-size: 14px; }
@@ -2975,10 +2994,13 @@ a:hover {
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   .topbar {
     flex-wrap: nowrap;
     padding: 12px 16px;
+    padding-top: calc(12px + var(--inset-top));
+    padding-right: calc(16px + var(--inset-right));
+    padding-left: calc(16px + var(--inset-main-left));
   }
 
   .page-title {
@@ -3003,6 +3025,9 @@ a:hover {
 
   .content {
     padding: 20px 16px 48px;
+    padding-right: calc(16px + var(--inset-right));
+    padding-bottom: calc(48px + var(--inset-content-bottom));
+    padding-left: calc(16px + var(--inset-main-left));
   }
 
   .content-inner {
@@ -3027,6 +3052,7 @@ a:hover {
 
   .overlay {
     padding: 12px;
+    padding-bottom: calc(12px + var(--inset-bottom));
     align-items: flex-end;
   }
 
@@ -3091,7 +3117,7 @@ a:hover {
   height: 200px;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   .state-art,
   .state-art-lg {
     width: 128px;
@@ -3363,7 +3389,7 @@ html.dark .state-art-escuro {
   color: var(--ink);
 }
 
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   /* No telefone, valor e ação descem para baixo da descrição em vez de
      espremer a coluna de texto. */
   .entity-list li {
@@ -3390,6 +3416,12 @@ html.dark .state-art-escuro {
   flex-direction: column;
   gap: 8px;
   min-width: 0;
+}
+
+/* Ação do alerta com a largura do próprio rótulo, como no restante do painel. */
+.alert-card .stack-sm > .btn,
+.alert-card .row-tight {
+  align-self: flex-start;
 }
 
 .alert-card > .bi {
@@ -3490,6 +3522,15 @@ html.dark .state-art-escuro {
   color: var(--ink2);
 }
 
+/* Passos de voltar para uma versão anterior (Configurações > Atualizações). */
+.update-steps {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+  color: var(--ink2);
+}
+
 .update-versions strong {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
@@ -3584,7 +3625,7 @@ html.dark .state-art-escuro {
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   .news-list > .news-row {
     padding: 16px;
   }
@@ -3609,7 +3650,7 @@ html.dark .state-art-escuro {
 /* Celular: as ações ficam numa linha e o título inteiro logo abaixo, como o
    título grande do iOS e a top app bar do Material. Com Lançar dinheiro,
    Bloquear e Notificações na mesma linha, o título virava "Dashb…". */
-@media (max-width: 600px) {
+@media (max-width: 599.98px) {
   .topbar { flex-wrap: wrap; }
   .topbar .row-tight {
     order: 1;
@@ -3623,4 +3664,824 @@ html.dark .state-art-escuro {
     white-space: normal;
     overflow: visible;
   }
+}
+
+/* ══ Adaptação ao contexto (30/11/2026) ════════════════════════════
+   Itens abertos de docs/DESIGN-SYSTEM.md resolvidos aqui: áreas seguras,
+   telas sem hover, janelas baixas, barra inferior do celular, filtros em
+   painel, modo TV e "Ocultar valores". Cada bloco diz a referência seguida. */
+
+/* ── Áreas seguras ───────────────────────────────────────────────
+   Com `viewport-fit=cover` (src/app/layout.tsx), o fundo vai até o entalhe e
+   as bordas arredondadas; o conteúdo volta para dentro com
+   env(safe-area-inset-*), como pede o HIG (Layout). No modo TV as mesmas
+   variáveis recebem a margem de 5% da TV. */
+:root {
+  --inset-top: env(safe-area-inset-top, 0px);
+  --inset-right: env(safe-area-inset-right, 0px);
+  --inset-bottom: env(safe-area-inset-bottom, 0px);
+  --inset-left: env(safe-area-inset-left, 0px);
+  /* Margem esquerda do conteúdo: zero com o menu fixo, que já a absorve. */
+  --inset-main-left: 0px;
+  --inset-content-bottom: var(--inset-bottom);
+}
+
+@media (max-width: 900px) {
+  :root {
+    --inset-main-left: var(--inset-left);
+  }
+
+  /* Tablet: com o botão de menu e seis ações, o título virava "Dash…" em
+     600 px. O tema continua em Configurações, como no celular. */
+  .theme-select {
+    display: none;
+  }
+}
+
+.drawer-head {
+  padding-top: calc(20px + var(--inset-top));
+  padding-right: calc(22px + var(--inset-right));
+}
+
+.drawer-body {
+  padding-right: calc(22px + var(--inset-right));
+  padding-bottom: calc(22px + var(--inset-bottom));
+}
+
+/* ── Telas sem hover (toque, TV) ─────────────────────────────────
+   Nada depende de passar o mouse: o menu não recolhe (o nome de cada área
+   ficaria só no `title`), os símbolos dos botões da janela ficam sempre
+   visíveis e o realce de hover não gruda no último item tocado. A LP faz o
+   mesmo em apps/web. */
+@media (hover: none) {
+  .sidebar-collapse {
+    display: none;
+  }
+
+  .window-controls-colorido i {
+    color: rgb(0 0 0 / 62%);
+  }
+
+  a:hover,
+  .btn-link:hover {
+    color: var(--amber-text);
+    text-decoration: none;
+  }
+
+  .btn:hover,
+  .btn-neutral:hover,
+  .pick:hover {
+    border-color: var(--line-strong);
+    color: var(--ink);
+  }
+
+  .btn-primary:hover {
+    background: var(--amber-strong);
+    border-color: var(--amber-strong);
+    color: var(--on-amber);
+  }
+
+  .btn-danger:hover {
+    background: transparent;
+    border-color: var(--err);
+    color: var(--err);
+  }
+
+  .btn-quiet:hover {
+    color: var(--ink2);
+    text-decoration: none;
+  }
+
+  .icon-button:hover,
+  .close-button:hover,
+  .avatar-button:hover,
+  .theme-select:hover {
+    border-color: var(--line-strong);
+    color: var(--ink);
+  }
+
+  .account-option:hover {
+    border-color: var(--line);
+  }
+
+  .nav-item:hover,
+  .sidebar-brand:hover,
+  .sidebar-quiet:hover {
+    background: transparent;
+  }
+
+  .nav-item:hover {
+    color: #cfc9c0;
+  }
+
+  .nav-item[aria-current='page'],
+  .sidebar-brand[aria-current='page'] {
+    background: rgb(241 236 227 / 12%);
+    color: #fffdf8;
+  }
+
+  .sidebar-account:hover {
+    background: rgb(241 236 227 / 7%);
+  }
+
+  .sidebar-import:hover {
+    border-color: rgb(241 236 227 / 32%);
+  }
+
+  .tabs a:hover {
+    color: var(--ink2);
+  }
+
+  .tabs a[aria-current='page'] {
+    color: var(--ink);
+  }
+
+  .home-area:hover,
+  .area-list a:hover {
+    background: transparent;
+    border-color: var(--line);
+    box-shadow: none;
+  }
+
+  .area-list a:hover .area-chevron {
+    transform: none;
+  }
+
+  .card-tile:hover {
+    border-color: var(--line);
+  }
+
+  .icon-button[aria-pressed='true']:hover {
+    border-color: var(--amber);
+  }
+}
+
+/* ── Janelas baixas ──────────────────────────────────────────────
+   Notebook de 1366 × 768 (cerca de 650 px úteis no navegador), Desktop S
+   (700 px), TV S (540 px) e celular deitado: menos respiro vertical no
+   cabeçalho e no conteúdo para que o primeiro bloco caiba na primeira tela.
+   O menu lateral já tem densidade compacta abaixo de 640 px de altura. */
+@media (min-width: 600px) and (max-height: 760px) {
+  .topbar {
+    min-height: 64px;
+    padding-top: calc(8px + var(--inset-top));
+    padding-bottom: 8px;
+  }
+
+  .content {
+    padding-top: 24px;
+  }
+
+  .content-inner {
+    gap: 24px;
+  }
+
+  .card-lg,
+  .empty {
+    padding-top: 22px;
+    padding-bottom: 22px;
+  }
+
+  .state-art-lg {
+    width: 160px;
+    height: 160px;
+  }
+}
+
+/* Celular deitado (até 500 px de altura): título menor, sem a linha de
+   contexto, ilustração menor e diálogos que rolam por dentro. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .topbar {
+    min-height: 56px;
+  }
+
+  .page-title {
+    font-size: 20px;
+  }
+
+  .page-context {
+    display: none;
+  }
+
+  .content {
+    padding-top: 16px;
+  }
+
+  .state-art,
+  .state-art-lg,
+  .state-art-sm {
+    width: 96px;
+    height: 96px;
+  }
+
+  .overlay {
+    align-items: center;
+    padding-top: calc(8px + var(--inset-top));
+    padding-bottom: calc(8px + var(--inset-bottom));
+  }
+}
+
+/* ── Celular: barra inferior ─────────────────────────────────────
+   Abaixo de 600 px as áreas de uso diário ficam numa barra inferior, ao
+   alcance do polegar, com rótulo em cada item (Material navigation bar; Apple
+   HIG tab bars; apps do Itaú e do Banco do Brasil). "Mais" abre o menu
+   completo como folha inferior, acima da barra, que continua visível para
+   fechar no mesmo lugar. O botão de menu do cabeçalho sai: "Mais" o substitui. */
+.tab-bar {
+  display: none;
+}
+
+@media (max-width: 599.98px) {
+  .menu-button {
+    display: none;
+  }
+
+  .tab-bar {
+    position: relative;
+    z-index: 46;
+    display: grid;
+    flex: none;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 0 calc(4px + var(--inset-right)) var(--inset-bottom) calc(4px + var(--inset-left));
+    background: var(--ebony);
+    border-top: 1px solid rgb(241 236 227 / 12%);
+  }
+
+  .tab-bar-item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-width: 0;
+    min-height: 56px;
+    padding: 6px 2px;
+    border: 0;
+    background: transparent;
+    color: #cfc9c0;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+    text-decoration: none;
+  }
+
+  .tab-bar-item i {
+    font-size: 20px;
+    line-height: 1;
+  }
+
+  .tab-bar-item span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tab-bar-item:hover {
+    color: #fffdf8;
+    text-decoration: none;
+  }
+
+  .tab-bar-item[aria-current='page'],
+  .tab-bar-item[data-active='true'] {
+    color: #fffdf8;
+    font-weight: 600;
+  }
+
+  /* Marca âmbar no topo do item ativo: a mesma linha do menu lateral. */
+  .tab-bar-item[aria-current='page']::before,
+  .tab-bar-item[data-active='true']::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 28%;
+    right: 28%;
+    height: 3px;
+    border-radius: 0 0 2px 2px;
+    background: var(--amber);
+  }
+
+  .tab-bar-item:focus-visible {
+    outline-offset: -3px;
+  }
+
+  /* A barra cuida da área segura de baixo; o conteúdo não a soma de novo. */
+  .content {
+    --inset-content-bottom: 0px;
+  }
+
+  /* Menu completo como folha inferior, acima da barra. */
+  .sidebar {
+    inset: auto 0 calc(56px + var(--inset-bottom)) 0;
+    width: auto;
+    max-height: calc(100% - 56px - var(--inset-bottom) - 48px);
+    overflow-y: auto;
+    padding-right: calc(12px + var(--inset-right));
+    border-right: 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    transform: translateY(calc(100% + 56px + var(--inset-bottom)));
+  }
+
+  .sidebar-nav {
+    flex: none;
+    overflow: visible;
+  }
+
+  .nav-scrim {
+    bottom: calc(56px + var(--inset-bottom));
+  }
+}
+
+@media (max-width: 599.98px) and (hover: none) {
+  .tab-bar-item:hover {
+    color: #cfc9c0;
+  }
+
+  .tab-bar-item[aria-current='page'],
+  .tab-bar-item[data-active='true'] {
+    color: #fffdf8;
+  }
+}
+
+/* ── "Ocultar valores" ───────────────────────────────────────────
+   O botão do olho fica no cabeçalho, como no Nubank e no Itaú. Pressionado,
+   mostra o olho cortado sobre fundo rebaixado. */
+.icon-button[aria-pressed='true'] {
+  border-color: var(--amber);
+  background: var(--sunken);
+  color: var(--ink);
+}
+
+/* ── Entender o cálculo (Dashboard, veredito) ─────────────────── */
+.calc {
+  display: grid;
+  gap: 12px;
+}
+
+.calc-toggle {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--amber-text);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.calc-toggle:hover {
+  color: var(--amber-text-hover);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.calc-toggle i {
+  font-size: 12px;
+  transition: transform 160ms ease-out;
+}
+
+.calc-toggle[aria-expanded='true'] i {
+  transform: rotate(180deg);
+}
+
+.calc-body {
+  display: grid;
+  gap: 12px;
+  max-width: 720px;
+}
+
+.calc-body[hidden] {
+  display: none;
+}
+
+.calc-steps {
+  display: grid;
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+
+.calc-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 16px;
+  row-gap: 2px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.calc-step dt {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.calc-step dd {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.calc-step p {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--ink2);
+}
+
+.calc-op {
+  display: inline-block;
+  min-width: 14px;
+  margin-right: 4px;
+  color: var(--ink2);
+}
+
+.calc-step-total {
+  border-bottom: 0;
+}
+
+.calc-step-total dt,
+.calc-step-total dd {
+  font-size: 15px;
+}
+
+@media (hover: none) {
+  .calc-toggle:hover {
+    color: var(--amber-text);
+    text-decoration: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .calc-toggle {
+    min-height: 44px;
+  }
+}
+
+/* ── Lançamentos: busca, filtros e lista ─────────────────────────
+   Busca sempre visível; conta e período ao lado dela no computador e num
+   painel aberto por "Filtrar" a partir de 900 px (docs/DESIGN-SYSTEM.md,
+   catálogo de padrões, "Filters"). */
+.tx-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+}
+
+.tx-search {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.tx-filters-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+}
+
+.tx-filters-inline .field {
+  min-width: 180px;
+}
+
+.tx-filter-button {
+  display: none;
+}
+
+.filter-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--amber-strong);
+  color: var(--on-amber);
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 700;
+}
+
+/* Gavetas (notificações, filtros) ficam acima da barra inferior do celular. */
+.drawer-wrap {
+  z-index: 48;
+}
+
+.filter-panel .drawer-body {
+  padding-top: 18px;
+}
+
+.filter-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.filter-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px calc(22px + var(--inset-right)) calc(16px + var(--inset-bottom)) 22px;
+  border-top: 1px solid var(--line);
+}
+
+/* Sem espaço para os dois lado a lado (320 px), o botão principal sobe e
+   ocupa a linha; "Limpar filtros" fica embaixo, sem quebrar o rótulo. */
+.filter-actions {
+  flex-wrap: wrap-reverse;
+}
+
+.filter-actions .btn {
+  white-space: nowrap;
+  justify-content: center;
+}
+
+.filter-actions .btn-primary {
+  flex: 1 1 auto;
+}
+
+@media (max-width: 399.98px) {
+  .filter-actions .btn {
+    flex: 1 1 100%;
+  }
+}
+
+@media (max-width: 900px) {
+  .tx-filters-inline {
+    display: none;
+  }
+
+  .tx-filter-button {
+    display: inline-flex;
+  }
+}
+
+/* Celular: o painel de filtros é uma folha inferior, como no Google Maps e
+   nos apps de compra; a lista de lançamentos vira lista de duas linhas. */
+@keyframes talentum-sheet-in {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
+@media (max-width: 599.98px) {
+  .filter-wrap {
+    align-items: flex-end;
+  }
+
+  .filter-panel {
+    height: auto;
+    max-height: 88%;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    animation: talentum-sheet-in 260ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .filter-panel .drawer-head {
+    padding-top: 18px;
+  }
+
+  .tx-search {
+    flex-basis: 100%;
+  }
+
+  .tx-filter-button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+/* Tabela no computador: respiro entre colunas e valor que nunca quebra. */
+.tx-table td + td,
+.tx-table th + th {
+  padding-left: 16px;
+}
+
+.tx-table .tx-amount,
+.tx-table .tx-date {
+  white-space: nowrap;
+}
+
+/* Até 720 px (celular e tablet pequeno), a tabela vira lista de duas linhas:
+   descrição e valor, depois data, conta e categoria. É o mesmo limite em que o
+   orçamento vira lista (planning.css) e o padrão de extrato do Nubank e do Itaú. */
+@media (max-width: 720px) {
+  .tx-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+
+  .tx-table,
+  .tx-table tbody {
+    display: block;
+  }
+
+  .tx-table tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 8px;
+    row-gap: 2px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .tx-table tr:last-child {
+    border-bottom: 0;
+  }
+
+  .tx-table td,
+  .tx-table td + td {
+    display: block;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+
+  .tx-table .tx-date {
+    white-space: normal;
+  }
+
+  .tx-table .tx-desc {
+    order: 1;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .tx-table .tx-desc .btn-link {
+    padding: 0;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+
+  .tx-table .tx-amount {
+    order: 2;
+    flex: none;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  /* Quebra de linha forçada: descrição e valor em cima, o resto embaixo. */
+  .tx-table tr::after {
+    content: '';
+    order: 3;
+    flex-basis: 100%;
+    height: 0;
+  }
+
+  .tx-table .tx-date,
+  .tx-table .tx-account,
+  .tx-table .tx-category {
+    order: 4;
+    font-size: 13px;
+    color: var(--ink2);
+  }
+
+  .tx-table .tx-account::before,
+  .tx-table .tx-category::before {
+    content: '·';
+    margin-right: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .filter-panel {
+    animation: none;
+  }
+}
+
+/* ── Modo TV (docs/DESIGN-SYSTEM.md, "TV and the 10-foot interface") ──
+   src/lib/tv-mode.ts liga `html.tv` e calcula a escala (`--tv-zoom`) para que
+   a interface tenha a geometria da TV pequena (cerca de 1000 × 562 px) em
+   qualquer TV: o menor texto fica em pelo menos 2,1% da altura da tela e o
+   corpo em 2,8% (tvOS: 23 pt e 29 pt em 1080). As margens de 5% vêm do
+   Android TV (48 × 27 dp em 960 × 540) e do tvOS (80 × 60 pt em 1920 × 1080);
+   os fundos vão até a borda. */
+html.tv {
+  --inset-top: var(--tv-inset-y, 5vh);
+  --inset-right: var(--tv-inset-x, 5vw);
+  --inset-bottom: var(--tv-inset-y, 5vh);
+  --inset-left: var(--tv-inset-x, 5vw);
+}
+
+html.tv .shell {
+  zoom: var(--tv-zoom, 1);
+  height: var(--tv-height, 100vh);
+  min-height: var(--tv-height, 100vh);
+}
+
+/* Foco visível do outro lado da sala: contorno largo e halo âmbar. */
+html.tv :focus-visible {
+  outline: 3px solid var(--amber);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 7px rgb(184 119 61 / 32%);
+}
+
+html.tv .sidebar-collapse,
+html.tv .window-controls,
+html.tv .theme-select {
+  display: none;
+}
+
+html.tv .overlay {
+  padding: var(--inset-top) var(--inset-right) var(--inset-bottom) var(--inset-left);
+}
+
+/* Com a escala, TV M e TV L ficam com cerca de 1000 × 562 px de desenho, mas
+   as consultas de mídia continuam vendo 1280 ou 1920 px. As regras de largura
+   e altura que a TV pequena recebe por mídia são repetidas aqui. */
+html.tv .settings-grid,
+html.tv .grid-340,
+html.tv .grid-320,
+html.tv .grid-300,
+html.tv .grid-260,
+html.tv .grid-240,
+html.tv .grid-230,
+html.tv .planning-split,
+html.tv .split-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+html.tv .topbar {
+  flex-wrap: nowrap;
+  min-height: 64px;
+  padding-top: calc(8px + var(--inset-top));
+  padding-bottom: 8px;
+  padding-inline: calc(22px + var(--inset-main-left)) calc(22px + var(--inset-right));
+}
+
+html.tv .topbar .row-tight {
+  flex-wrap: nowrap;
+  flex: none;
+}
+
+html.tv .topbar-heading {
+  flex: 1 1 0;
+}
+
+html.tv .topbar-heading .page-title,
+html.tv .topbar-heading .page-context {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html.tv .btn-label,
+html.tv .topbar .chip:not(.chip-info),
+html.tv .avatar-button > span:not(.avatar) {
+  display: none;
+}
+
+html.tv .segmented button {
+  font-size: 0;
+  gap: 0;
+}
+
+html.tv .segmented button i {
+  font-size: 14px;
+}
+
+html.tv .content {
+  padding: 24px calc(22px + var(--inset-right)) calc(48px + var(--inset-content-bottom)) calc(22px + var(--inset-main-left));
+}
+
+html.tv .content-inner {
+  gap: 24px;
+}
+
+html.tv .sidebar {
+  gap: 4px;
+  padding: calc(12px + var(--inset-top)) 12px calc(12px + var(--inset-bottom)) calc(12px + var(--inset-left));
+}
+
+html.tv .sidebar-brand {
+  min-height: 36px;
+}
+
+html.tv .sidebar-account {
+  padding: 6px 10px;
+  margin-bottom: 0;
+}
+
+html.tv .nav-item,
+html.tv .sidebar-import,
+html.tv .sidebar-quiet {
+  padding: 7px 10px;
 }

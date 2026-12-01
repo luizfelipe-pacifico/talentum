@@ -1,13 +1,14 @@
 import { db } from '@/server/db';
-import { fail, guardWithProfile, isDenied, ok, readJson } from '@/server/http';
+import { fail, guardWithProfile, isDenied, ok, prismaFailure, readJson } from '@/server/http';
 import { outstandingCents, PAYMENT_WINDOW_DAYS_AFTER, PAYMENT_WINDOW_DAYS_BEFORE, paymentCandidates } from '@/server/cards';
-import { iso, isUniqueViolation, refreshStatementStatus, statementPatchSchema } from '@/server/card-store';
+import { cardStatementEvent, iso, refreshStatementStatus, statementPatchSchema } from '@/server/card-store';
 
 /* Uma fatura: itens, pagamentos conciliados e candidatos a pagamento.
 
    `PATCH` corrige datas e total, ou cancela e reabre. `paid` nunca é escolhido à
    mão: é consequência dos pagamentos conciliados. `DELETE` remove a fatura, os
-   itens e as ligações de pagamento; os lançamentos da conta ficam intactos. */
+   itens e as ligações de pagamento; os lançamentos da conta ficam intactos.
+   Toda escrita grava, na mesma transação, um evento redigido na linha do tempo. */
 
 type Context = { params: Promise<{ statementId: string }> };
 
@@ -156,7 +157,7 @@ export async function PATCH(request: Request, context: Context) {
 
   const statement = await db.cardStatement.findFirst({
     where: { id: statementId, profileId: guarded.profileId },
-    select: { id: true, closingDate: true, dueDate: true },
+    select: { id: true, closingDate: true, dueDate: true, status: true },
   });
   if (!statement) return fail('STATEMENT_NOT_FOUND', 'A fatura informada não existe.', 404);
 
@@ -164,18 +165,26 @@ export async function PATCH(request: Request, context: Context) {
   const due = input.dueDate ?? statement.dueDate;
   if (due < closing) return fail('INVALID_STATEMENT', 'O vencimento vem depois do fechamento.', 400);
 
+  const [title, description] =
+    input.status === 'cancelled' && statement.status !== 'cancelled'
+      ? ['Fatura de cartão cancelada', 'Uma fatura de cartão foi cancelada e deixou de pesar no Saldo Livre de Risco.']
+      : input.status === 'open' && statement.status === 'cancelled'
+        ? ['Fatura de cartão reaberta', 'Uma fatura de cartão cancelada foi reaberta.']
+        : ['Fatura de cartão alterada', 'Datas, total ou estimativa de uma fatura de cartão foram corrigidos.'];
+
   try {
     const status = await db.$transaction(async (tx) => {
       await tx.cardStatement.update({ where: { id: statement.id, profileId: guarded.profileId }, data: input });
+      await tx.timelineEvent.create({ data: cardStatementEvent(guarded.profileId, title, description) });
       // Reabrir ou mudar o total pode quitar ou desquitar a fatura.
       return refreshStatementStatus(tx, statement.id);
     });
     return ok({ statement: { id: statement.id, status } });
   } catch (error) {
-    if (isUniqueViolation(error)) {
-      return fail('STATEMENT_ALREADY_EXISTS', 'Este cartão já tem uma fatura com esse vencimento.', 409);
-    }
-    return fail('STATEMENT_FAILED', 'A fatura não pôde ser alterada.', 500);
+    return prismaFailure(error, {
+      conflict: { code: 'STATEMENT_ALREADY_EXISTS', message: 'Este cartão já tem uma fatura com esse vencimento.' },
+      notFound: { code: 'STATEMENT_NOT_FOUND', message: 'A fatura informada não existe.' },
+    });
   }
 }
 
@@ -184,7 +193,20 @@ export async function DELETE(request: Request, context: Context) {
   if (isDenied(guarded)) return guarded.response;
 
   const { statementId } = await context.params;
-  const removed = await db.cardStatement.deleteMany({ where: { id: statementId, profileId: guarded.profileId } });
-  if (removed.count === 0) return fail('STATEMENT_NOT_FOUND', 'A fatura informada não existe.', 404);
+  // `deleteMany` escopado por perfil: repetir a exclusão responde 404 e não grava outro evento.
+  const removed = await db.$transaction(async (tx) => {
+    const result = await tx.cardStatement.deleteMany({ where: { id: statementId, profileId: guarded.profileId } });
+    if (result.count === 1) {
+      await tx.timelineEvent.create({
+        data: cardStatementEvent(
+          guarded.profileId,
+          'Fatura de cartão excluída',
+          'Uma fatura de cartão, os itens e as ligações de pagamento dela foram excluídos. Os lançamentos da conta continuam gravados.',
+        ),
+      });
+    }
+    return result.count;
+  });
+  if (removed === 0) return fail('STATEMENT_NOT_FOUND', 'A fatura informada não existe.', 404);
   return ok({ deleted: true });
 }

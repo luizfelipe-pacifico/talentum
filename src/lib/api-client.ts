@@ -63,6 +63,8 @@ async function issueActionCode(method: HttpMethod, path: string, signal?: AbortS
     announceVaultLocked();
     throw new ApiError('VAULT_LOCKED', 'O Talentum está bloqueado. Desbloqueie para continuar.', 401);
   }
+  // Limite de ritmo da API local: a mensagem do backend diz quanto esperar.
+  if (response.status === 429) throw await toApiError(response);
   if (!response.ok) throw new ApiError('ACTION_CODE_FAILED');
 
   const { actionCode } = (await response.json()) as { actionCode?: string };

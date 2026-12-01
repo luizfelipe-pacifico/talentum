@@ -249,6 +249,8 @@ export async function persistImport(
           balanceCents: inspection.closingBalance.cents,
           capturedAt: inspection.closingBalance.capturedAt,
           importBatchId: batch.id,
+          // Lido do extrato, não digitado (docs/PRODUCT.md, L-3).
+          source: 'BANK_REPORTED',
         },
       });
       balanceRecorded = true;

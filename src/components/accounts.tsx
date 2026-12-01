@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { postJson } from '@/lib/api-client';
 import { formatCents } from '@/lib/format';
 import { StateArt } from '@/components/state-art';
-import { ACCOUNT_TYPE_LABELS, useAccounts, type AccountRow } from '@/hooks/use-accounts';
+import { ACCOUNT_TYPE_LABELS, BALANCE_SOURCE_LABELS, useAccounts, type AccountRow } from '@/hooks/use-accounts';
 
 /* Contas do perfil local.
 
@@ -56,7 +56,7 @@ export function AccountsPage() {
       <section className="card card-lg error-state" role="alert">
         <StateArt name="falha-consulta" />
         <p className="eyebrow">Contas indisponíveis</p>
-        <h2 className="h-display">Não foi possível consultar o banco local</h2>
+        <h2 className="h-display">Não foi possível consultar seus dados</h2>
         <p className="muted">Nenhuma conta é exibida enquanto a consulta não responder.</p>
         <button type="button" className="btn btn-neutral" onClick={state.retry}>
           <i className="bi bi-arrow-clockwise" aria-hidden="true" />
@@ -66,7 +66,9 @@ export function AccountsPage() {
     );
   }
 
-  if (!state.payload.hasProfile || state.payload.accounts.length === 0) {
+  if (!state.payload.hasProfile) return <ProfileRequired />;
+
+  if (state.payload.accounts.length === 0) {
     return (
       <section className="card card-lg empty">
         <StateArt name="sem-contas" />
@@ -137,7 +139,11 @@ export function AccountsPage() {
                 <td className="right">
                   <AccountBalance account={account} />
                   {account.balanceCapturedAt && (
-                    <span className="small muted"> · {shortDate(account.balanceCapturedAt)}</span>
+                    <span className="small muted">
+                      {' '}
+                      · {shortDate(account.balanceCapturedAt)}
+                      {account.balanceSource && `, ${BALANCE_SOURCE_LABELS[account.balanceSource]}`}
+                    </span>
                   )}
                 </td>
               </tr>
@@ -173,8 +179,32 @@ export function AccountsPage() {
   );
 }
 
+/**
+ * Antes do primeiro acesso não há perfil local, e a API responde
+ * `{ hasProfile: false }` a toda escrita (src/server/http.ts). Em vez de um
+ * formulário que não salva, a tela leva ao primeiro acesso.
+ * tests/regression/new-account-dead-end-without-profile.test.mjs
+ */
+export function ProfileRequired() {
+  return (
+    <section className="card card-lg empty">
+      <StateArt name="perfil-vazio" />
+      <h2 className="h-display">Configure o perfil antes das contas</h2>
+      <p className="muted">
+        As contas pertencem ao perfil deste computador, criado no primeiro acesso. Leva poucos minutos e
+        nenhum dado bancário é pedido.
+      </p>
+      <Link className="btn btn-primary" href="/onboarding">
+        Configurar perfil
+      </Link>
+    </section>
+  );
+}
+
 export function NewAccountPage() {
   const router = useRouter();
+  const accounts = useAccounts();
+  const [noProfile, setNoProfile] = useState(false);
   const [name, setName] = useState('');
   const [institutionName, setInstitutionName] = useState('');
   const [type, setType] = useState('checking');
@@ -210,12 +240,17 @@ export function NewAccountPage() {
     setBusy(true);
     setError(null);
     try {
-      const payload = await postJson<{ account: { id: string } }>('/api/accounts', {
+      const payload = await postJson<{ account: { id: string } } | { hasProfile: false }>('/api/accounts', {
         name: name.trim(),
         type,
         ...(institutionName.trim().length > 0 ? { institutionName: institutionName.trim() } : {}),
         ...(balanceCents !== null ? { balanceCents } : {}),
       });
+      if (!('account' in payload)) {
+        setNoProfile(true);
+        setBusy(false);
+        return;
+      }
       router.push(`/contas/${payload.account.id}`);
       router.refresh();
     } catch {
@@ -223,6 +258,8 @@ export function NewAccountPage() {
       setBusy(false);
     }
   };
+
+  if (noProfile || (accounts.status === 'ready' && !accounts.payload.hasProfile)) return <ProfileRequired />;
 
   return (
     <section className="card card-lg">

@@ -1,10 +1,11 @@
 import * as account from './account.ts';
+import * as appeals from './appeals.ts';
 import * as auth from './auth.ts';
 import * as community from './community.ts';
 import type { Ctx } from './context.ts';
 import type { Env } from './env.ts';
 import { now, sha, rnd, th } from './lib/crypto.ts';
-import { body, fail, foreignOrigin, HttpError, json, preflight, withCors } from './lib/http.ts';
+import { body, fail, foreignOrigin, HttpError, json, newRequestId, preflight, withCors } from './lib/http.ts';
 import { BUCKETS, clientIp, limit } from './lib/limits.ts';
 import { purge } from './maintenance.ts';
 import * as mfa from './mfa/routes.ts';
@@ -64,6 +65,10 @@ const ROUTES: Route[] = [
   { method: 'GET', pattern: p('/api/feedback/profiles/:id'), handler: community.profile },
   { method: 'GET', pattern: p('/api/feedback/moderation/reports'), handler: community.moderationQueue },
   { method: 'POST', pattern: p('/api/feedback/moderation/actions'), handler: community.moderate },
+  { method: 'GET', pattern: p('/api/feedback/decisions'), handler: appeals.listDecisions },
+  { method: 'POST', pattern: p('/api/feedback/decisions/:id/appeal'), handler: appeals.fileAppeal },
+  { method: 'GET', pattern: p('/api/feedback/moderation/appeals'), handler: appeals.appealQueue },
+  { method: 'POST', pattern: p('/api/feedback/moderation/appeals/:id/decision'), handler: appeals.decideAppeal },
   // Públicas: aceitam código emitido por /api/public/action-codes (sem o segredo do BFF).
   { method: 'GET', pattern: p('/api/news'), handler: news.listNews, public: true },
   { method: 'GET', pattern: p('/api/news/:id'), handler: news.getNews, public: true },
@@ -155,7 +160,11 @@ export default {
       return withCors(r, e, await route(r, e));
     } catch (error) {
       if (error instanceof HttpError) return withCors(r, e, fail(error.code, error.status));
-      return fail('INTERNAL_ERROR', 500);
+      // Só o identificador e o tipo do erro vão ao log: a mensagem pode citar
+      // dado da requisição, e o corpo nunca é registrado.
+      const requestId = newRequestId();
+      console.error(JSON.stringify({ event: 'unhandled_error', requestId, name: error instanceof Error ? error.name : typeof error }));
+      return fail('INTERNAL_ERROR', 500, requestId);
     }
   },
   /* Cron (wrangler.jsonc, `triggers.crons`): retenção e busca de notícias. */

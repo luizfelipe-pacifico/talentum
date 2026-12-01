@@ -21,6 +21,7 @@ const DOMAINS = [
   { value: 'imports', label: 'Importações' },
   { value: 'transactions', label: 'Lançamentos' },
   { value: 'reconciliation', label: 'Conciliação' },
+  { value: 'cards', label: 'Cartões' },
   { value: 'planning', label: 'Planejamento' },
   { value: 'data', label: 'Dados e backup' },
   { value: 'progress', label: 'Progresso' },

@@ -33,7 +33,9 @@ test('a chave local nasce com permissão restrita', async () => {
   // Gravar com a máscara padrão e só depois aplicar chmod deixava a chave
   // legível por outro usuário durante um intervalo; o diretório também.
   const key = await read('src/server/local-key.ts');
-  assert.match(key, /writeFile\(path, generated, \{ flag: 'wx', mode: 0o600 \}\)/);
+  // Desde o item 28 o arquivo guarda a chave embrulhada pela DEK; a criação continua atômica e restrita.
+  assert.match(key, /writeFile\(path, wrapDeviceKey\(generated, dek\), \{ flag: 'wx', mode: 0o600 \}\)/);
+  assert.match(key, /writeFile\(partial, bytes, \{ flag: 'wx', mode: 0o600 \}\)/, 'a regravação também nasce restrita');
   assert.match(key, /mkdir\(dirname\(path\), \{ recursive: true, mode: 0o700 \}\)/);
 });
 

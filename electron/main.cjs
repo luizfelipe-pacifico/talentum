@@ -1,4 +1,5 @@
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerMonitor, safeStorage, session, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, powerMonitor, safeStorage, session, shell, utilityProcess } = require('electron');
+const { startBackend, stopBackend } = require('./backend.cjs');
 const { createCloudAuth, resolveCloudOrigin } = require('./cloud-auth.cjs');
 const { randomBytes } = require('node:crypto');
 const { spawn } = require('node:child_process');
@@ -30,7 +31,8 @@ let url = requestedUrl && isLoopbackUrl(requestedUrl) ? requestedUrl : 'http://l
 let appOrigin = new URL(url).origin;
 let localServer;
 /* Segredo de bootstrap do backend empacotado: gerado a cada execução, entregue ao
-   servidor pelo ambiente e à janela por IPC. Fora do app empacotado fica nulo. */
+   servidor por mensagem ao processo utilitário e à janela por IPC. Fora do app
+   empacotado fica nulo. */
 let bootstrapSecret = null;
 
 /* Links externos permitidos: abrem no navegador do sistema, nunca numa janela
@@ -156,35 +158,35 @@ function waitForHealth(target) {
 
 async function startPackagedBackend() {
   if (!app.isPackaged) return;
-  const appRoot = app.getAppPath();
-  const databasePath = path.join(app.getPath('userData'), 'talentum-local.db').replaceAll('\\', '/');
   const port = await availablePort();
   bootstrapSecret = randomBytes(32).toString('base64url');
-  const environment = {
-    ...process.env,
-    ELECTRON_RUN_AS_NODE: '1',
-    NODE_ENV: 'production',
-    HOSTNAME: '127.0.0.1',
-    PORT: String(port),
-    DATABASE_URL: `file:${databasePath}`,
-    TALENTUM_LOCAL_BOOTSTRAP_SECRET: bootstrapSecret,
-  };
-  /* Sem `prisma migrate deploy`: o banco é cifrado e só abre com a senha. O backend
-     aplica as migrations pela conexão cifrada no desbloqueio (src/server/vault/migrations.ts). */
-  environment.TALENTUM_MIGRATIONS_DIR = path.join(appRoot, 'prisma', 'migrations');
   /* O standalone vem por extraResources, cópia literal com o próprio node_modules
      (cliente Prisma gerado incluído); em `files` o electron-builder descartaria
-     essa pasta. tests/regression/packaged-app-cannot-open-database.test.mjs */
-  const standalone = path.join(process.resourcesPath, 'standalone');
-  localServer = spawn(process.execPath, [path.join(standalone, 'server.js')], {
-    cwd: standalone,
-    env: environment,
-    stdio: 'ignore',
+     essa pasta. tests/regression/packaged-app-cannot-open-database.test.mjs
+     Processo utilitário, não o binário do Electron usado como Node: o fusível runAsNode fica
+     desligado (electron/backend.cjs). */
+  const server = startBackend({
+    utilityProcess,
+    standalone: path.join(process.resourcesPath, 'standalone'),
+    port,
+    databasePath: path.join(app.getPath('userData'), 'talentum-local.db'),
+    migrationsDir: path.join(process.resourcesPath, 'migrations'),
+    secret: bootstrapSecret,
   });
-  localServer.once('exit', () => { localServer = undefined; });
+  localServer = server;
+  server.once('exit', () => {
+    if (localServer === server) localServer = undefined;
+  });
   url = `http://127.0.0.1:${port}`;
   appOrigin = url;
   await waitForHealth(url);
+}
+
+/* Encerra o backend (a chave do cofre sai da memória com o processo). */
+function stopPackagedBackend() {
+  const server = localServer;
+  localServer = undefined;
+  return stopBackend(server);
 }
 
 /* Só a janela do próprio aplicativo, carregada do backend local, controla a janela. */
@@ -224,10 +226,11 @@ ipcMain.handle('window:chrome', async (event) => {
 /* ── Atualização consentida (docs/PRODUCT.md, "New-version notice") ──────────
    A janela só pede "instalar a versão X". Tudo o mais acontece aqui, no
    processo principal: a URL vem da API do repositório oficial fixo, o download
-   só segue redirecionamentos para hosts do GitHub, o tamanho precisa bater com o
-   publicado, e o instalador só é executado se `verifyInstaller` aprovar o
-   checksum e a assinatura (electron/update-verify.cjs). Qualquer falha apaga o
-   arquivo e não executa nada. */
+   só segue redirecionamentos para hosts do GitHub, e o instalador só é
+   executado depois de `verifyManifest` (manifesto assinado com Ed25519,
+   versão, canal, sem rebaixar, versão mínima) e de `verifyInstaller` (tamanho
+   e SHA-256 do manifesto e do GitHub), em electron/update-verify.cjs. Qualquer
+   falha apaga o arquivo e não executa nada. */
 
 const MAX_INSTALLER_BYTES = 512 * 1024 * 1024;
 let updateInProgress = false;
@@ -268,7 +271,7 @@ function fetchText(target, maxBytes) {
 }
 
 /* Baixa para o arquivo calculando o SHA-256 no caminho. O tamanho precisa ser
-   exatamente o publicado: nem um byte a mais é gravado. */
+   exatamente o do manifesto: nem um byte a mais é gravado. */
 function downloadTo(target, filePath, expectedBytes) {
   return httpsRequest(target, (response, resolve, reject) => {
     const hash = update.sha256Stream();
@@ -281,17 +284,19 @@ function downloadTo(target, filePath, expectedBytes) {
     });
     response.once('error', reject);
     output.once('error', reject);
-    output.once('finish', () => (size === expectedBytes ? resolve(hash.digest('hex')) : reject(new Error('SIZE_MISMATCH'))));
+    output.once('finish', () => resolve({ sha256: hash.digest('hex'), size }));
     response.pipe(output);
   });
 }
+
+const releaseAsset = (assets, name) => assets.find((candidate) => candidate && candidate.name === name && typeof candidate.browser_download_url === 'string');
 
 async function installUpdate(version) {
   if (!update.isNewerVersion(version, app.getVersion())) return { status: 'refused', reason: 'VERSION_INVALID' };
   // Windows (NSIS) e macOS (.dmg). No Linux a janela leva à página da versão.
   const name = update.installerAssetName(version, process.platform, process.arch);
   if (!name) return { status: 'unsupported-platform' };
-  // Sem a chave pública nenhum instalador passa na verificação: recusar antes
+  // Sem a chave pública nenhum manifesto passa na verificação: recusar antes
   // evita baixar centenas de megabytes só para apagá-los.
   if (!update.UPDATE_SIGNING_PUBLIC_KEY) return { status: 'refused', reason: 'SIGNING_KEY_MISSING' };
   if (updateInProgress) return { status: 'busy' };
@@ -300,22 +305,37 @@ async function installUpdate(version) {
   const cleanup = () => fs.rmSync(directory, { recursive: true, force: true });
   try {
     const release = JSON.parse(await fetchText(`https://api.github.com/repos/${update.OFFICIAL_REPOSITORY}/releases/tags/v${version}`, 2_000_000));
-    if (!release || release.draft !== false || release.prerelease !== false || release.tag_name !== `v${version}`) {
+    // Rascunho nunca; pré-release só para versão beta, e versão beta só em pré-release.
+    const prerelease = update.channelOfVersion(version) === 'beta';
+    if (!release || release.draft !== false || release.prerelease !== prerelease || release.tag_name !== `v${version}`) {
       cleanup();
       return { status: 'refused', reason: 'RELEASE_INVALID' };
     }
     const assets = Array.isArray(release.assets) ? release.assets : [];
-    const asset = assets.find((candidate) => candidate && candidate.name === name);
-    const signatureAsset = assets.find((candidate) => candidate && candidate.name === `${name}.sig`);
-    if (!asset || typeof asset.browser_download_url !== 'string' || !Number.isInteger(asset.size) || asset.size <= 0 || asset.size > MAX_INSTALLER_BYTES) {
+    const asset = releaseAsset(assets, name);
+    const manifestAsset = releaseAsset(assets, update.MANIFEST_ASSET_NAME);
+    const signatureAsset = releaseAsset(assets, update.MANIFEST_SIGNATURE_ASSET_NAME);
+    if (!asset || !manifestAsset) {
       cleanup();
       return { status: 'refused', reason: 'ASSET_INVALID' };
     }
-    const expected = typeof asset.digest === 'string' && /^sha256:[a-f0-9]{64}$/i.test(asset.digest) ? asset.digest.slice(7).toLowerCase() : null;
-    const signature = typeof signatureAsset?.browser_download_url === 'string' ? await fetchText(signatureAsset.browser_download_url, 1024) : null;
+    const manifestText = await fetchText(manifestAsset.browser_download_url, update.MAX_MANIFEST_BYTES);
+    const signature = signatureAsset ? await fetchText(signatureAsset.browser_download_url, 1024) : null;
+    const checked = update.verifyManifest({ manifestText, signatureBase64: signature, requestedVersion: version, installedVersion: app.getVersion(), fileName: name });
+    if (!checked.ok) {
+      cleanup();
+      return checked.reason === 'MINIMUM_VERSION'
+        ? { status: 'refused', reason: checked.reason, minimumVersion: checked.minimumVersion }
+        : { status: 'refused', reason: checked.reason };
+    }
+    if (checked.asset.size > MAX_INSTALLER_BYTES || asset.size !== checked.asset.size) {
+      cleanup();
+      return { status: 'refused', reason: 'SIZE_MISMATCH' };
+    }
+    const githubSha256 = typeof asset.digest === 'string' && /^sha256:[a-f0-9]{64}$/i.test(asset.digest) ? asset.digest.slice(7).toLowerCase() : null;
     const file = path.join(directory, name);
-    const actual = await downloadTo(asset.browser_download_url, file, asset.size);
-    const verdict = update.verifyInstaller({ fileName: name, actualSha256: actual, expectedSha256: expected, signatureBase64: signature });
+    const downloaded = await downloadTo(asset.browser_download_url, file, checked.asset.size);
+    const verdict = update.verifyInstaller({ asset: checked.asset, actualSha256: downloaded.sha256, actualSize: downloaded.size, githubSha256 });
     if (!verdict.ok) {
       cleanup();
       return { status: 'refused', reason: verdict.reason };
@@ -404,8 +424,14 @@ if (hasSingleInstanceLock) {
    dos dados sai da memória. No macOS o aplicativo segue no Dock, como manda a
    convenção da plataforma, e `activate` sobe o backend de novo. */
 app.on('window-all-closed', () => {
-  localServer?.kill();
-  localServer = undefined;
-  if (process.platform !== 'darwin') app.quit();
+  const stopping = stopPackagedBackend();
+  if (process.platform !== 'darwin') void stopping.finally(() => app.quit());
 });
-app.on('before-quit', () => localServer?.kill());
+/* Sair espera o backend encerrar sozinho (até 3 s) antes de o Electron terminar. */
+let quitting = false;
+app.on('before-quit', (event) => {
+  if (quitting || !localServer) return;
+  event.preventDefault();
+  quitting = true;
+  stopPackagedBackend().finally(() => app.quit());
+});

@@ -42,7 +42,7 @@ export async function GET(request: Request) {
       balanceSnapshots: {
         orderBy: { capturedAt: 'desc' },
         take: 1,
-        select: { balanceCents: true, capturedAt: true },
+        select: { balanceCents: true, capturedAt: true, source: true },
       },
       _count: { select: { transactions: true } },
     },
@@ -63,6 +63,8 @@ export async function GET(request: Request) {
         // Ausência de saldo é declarada, não convertida em zero.
         balanceCents: snapshot ? snapshot.balanceCents.toString() : null,
         balanceCapturedAt: snapshot ? snapshot.capturedAt.toISOString() : null,
+        // Extrato importado ou digitado pela pessoa (docs/PRODUCT.md, L-3).
+        balanceSource: snapshot?.source ?? null,
       };
     }),
   });
@@ -117,6 +119,8 @@ export async function POST(request: Request) {
           accountId: created.id,
           balanceCents: BigInt(input.balanceCents),
           capturedAt: input.balanceCapturedAt ? new Date(input.balanceCapturedAt) : new Date(),
+          // Digitado no cadastro da conta (docs/PRODUCT.md, L-3).
+          source: 'USER_DECLARED',
         },
       });
     }

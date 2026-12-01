@@ -19,7 +19,7 @@ export async function GET(request: Request) {
   const month = monthKeyOf(today);
   // O mês anterior completo também aparece: no começo do mês o corrente quase não tem dados.
   const previous = shiftMonth(month, -1);
-  const [categories, transactions, coverage, survival] = await Promise.all([
+  const [categories, spendingRows, coverage, survival] = await Promise.all([
     db.category.findMany({ where: { profileId: guarded.profileId, kind: 'expense' }, orderBy: { name: 'asc' }, select: { id: true, name: true, isEssential: true } }),
     loadTransactions(guarded.profileId, monthBounds(previous).start, monthBounds(month).end),
     loadCoverage(guarded.profileId),
@@ -27,7 +27,7 @@ export async function GET(request: Request) {
   ]);
   const essentialIds = new Set(categories.filter((category) => category.isEssential).map((category) => category.id));
   const periods = [previous, month].map((key) => {
-    const spending = spendingByCategory(transactions, key);
+    const spending = spendingByCategory(spendingRows.transactions, key);
     return {
       month: key,
       observedDays: observedThrough(key, coverage, today),
@@ -37,7 +37,7 @@ export async function GET(request: Request) {
         .filter((item) => item.cents > 0n),
     };
   });
-  return ok({ hasProfile: true, survival: toWire(survival), categories, periods: toWire(periods) });
+  return ok({ hasProfile: true, survival: toWire(survival), categories, periods: toWire(periods), accountsInOtherCurrency: spendingRows.accountsInOtherCurrency });
 }
 
 /** Define o conjunto de categorias essenciais. Repetir o pedido dá o mesmo estado. */

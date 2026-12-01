@@ -14,6 +14,7 @@ export const TIMELINE_DOMAINS = {
   transactions: ['transaction_edit', 'manual_entry', 'categorization'],
   planning: ['planning'],
   reconciliation: ['reconciliation'],
+  cards: ['card_statement'],
   data: ['restore_point', 'restore_scheduled', 'restore_cancelled', 'data_export', 'encrypted_backup'],
   progress: ['month_review'],
 } as const satisfies Record<string, readonly string[]>;

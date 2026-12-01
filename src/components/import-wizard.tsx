@@ -166,10 +166,10 @@ function RecentImports() {
     <section className="card">
       <div className="card-header">
         <h2 className="h-display">Importações anteriores</h2>
-        <span className="small muted">Abra um lote para ver os detalhes ou desfazê-lo.</span>
+        <span className="small muted">Abra uma importação para ver os detalhes ou desfazê-la.</span>
       </div>
       <table className="tbl tbl-data">
-        <caption className="sr-only">Lotes de importação já gravados, do mais recente para o mais antigo.</caption>
+        <caption className="sr-only">Importações já feitas, da mais recente para a mais antiga.</caption>
         <thead>
           <tr>
             <th scope="col">Arquivo</th>
@@ -221,11 +221,16 @@ function NewAccountForm({ onCreated }: { onCreated: (accountId: string) => void 
     setBusy(true);
     setError(null);
     try {
-      const payload = await postJson<{ account: { id: string } }>('/api/accounts', {
+      const payload = await postJson<{ account: { id: string } } | { hasProfile: false }>('/api/accounts', {
         name: name.trim(),
         type,
         ...(institutionName.trim().length > 0 ? { institutionName: institutionName.trim() } : {}),
       });
+      // Sem perfil local a API não grava (tests/regression/new-account-dead-end-without-profile.test.mjs).
+      if (!('account' in payload)) {
+        setError('Configure o perfil no primeiro acesso antes de criar contas.');
+        return;
+      }
       onCreated(payload.account.id);
     } catch {
       setError('A conta não pôde ser criada.');
@@ -488,7 +493,7 @@ function Review({
         <section className="card">
           <div className="card-header">
             <h2 className="h-display">Linhas que não puderam ser lidas</h2>
-            <span className="small muted">Elas não serão importadas, e ficam registradas no lote.</span>
+            <span className="small muted">Elas não serão importadas, e ficam registradas na importação.</span>
           </div>
           <table className="tbl tbl-data">
             <thead>
@@ -574,13 +579,13 @@ export function ImportWizard() {
     return (
       <section className="card card-lg empty">
         <i className="bi bi-person-plus" aria-hidden="true" />
-        <h2 className="h-display">Crie seu perfil local primeiro</h2>
+        <h2 className="h-display">Configure o perfil antes de importar</h2>
         <p className="muted">
           O perfil é o escopo de tudo que fica salvo neste dispositivo. Ele não é enviado a lugar
           nenhum.
         </p>
         <button type="button" className="btn btn-primary" onClick={() => void createProfile()}>
-          Criar perfil local
+          Configurar perfil
         </button>
       </section>
     );

@@ -1,7 +1,7 @@
 import { db } from '@/server/db';
-import { fail, guardWithProfile, isDenied, ok, readJson } from '@/server/http';
+import { fail, guardWithProfile, isDenied, ok, prismaFailure, readJson } from '@/server/http';
 import { outstandingCents } from '@/server/cards';
-import { findStatement, isUniqueViolation, paymentCreateSchema, refreshStatementStatus } from '@/server/card-store';
+import { cardStatementEvent, findStatement, paymentCreateSchema, refreshStatementStatus } from '@/server/card-store';
 
 /* Conciliar o pagamento da fatura com um lançamento da conta.
 
@@ -65,6 +65,13 @@ export async function POST(request: Request, context: Context) {
         select: { id: true },
       });
       const status = await refreshStatementStatus(tx, statement.id);
+      await tx.timelineEvent.create({
+        data: cardStatementEvent(
+          guarded.profileId,
+          'Pagamento de fatura conciliado',
+          'Um lançamento da conta foi ligado como pagamento de uma fatura de cartão.',
+        ),
+      });
       return { payment, status };
     });
     if (!result) {
@@ -73,9 +80,9 @@ export async function POST(request: Request, context: Context) {
     return ok({ ...result, replayed: false }, 201);
   } catch (error) {
     // Corrida: outra requisição ligou o mesmo lançamento entre a leitura e a escrita.
-    if (isUniqueViolation(error)) {
-      return fail('TRANSACTION_ALREADY_LINKED', 'Este lançamento já paga uma fatura.', 409);
-    }
-    return fail('PAYMENT_FAILED', 'O pagamento não pôde ser conciliado.', 500);
+    return prismaFailure(error, {
+      conflict: { code: 'TRANSACTION_ALREADY_LINKED', message: 'Este lançamento já paga uma fatura.' },
+      notFound: { code: 'STATEMENT_NOT_FOUND', message: 'A fatura informada não existe.' },
+    });
   }
 }

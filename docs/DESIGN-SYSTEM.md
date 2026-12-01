@@ -134,7 +134,7 @@ Each principle has an ID, a one-line rule, how it applies to Talentum, and a che
 **P11. Help and documentation in context.**
 
 - **Rule.** Explain at the moment of need, briefly, next to the thing explained.
-- **In Talentum.** The layout guide defines an `Entender o cálculo` link for derived figures such as `Saldo Livre de Risco`; the dashboard does not render it yet (**Open**). Internal documentation is never rendered in public UI (CLAUDE.md rule).
+- **In Talentum.** `Entender o cálculo` sits under `Saldo Livre de Risco` on the dashboard (**Current**, 30 November 2026): a disclosure button that opens, in place, the subtraction written with the person's own figures and terms (R-2 in [PRODUCT.md](PRODUCT.md)). Internal documentation is never rendered in public UI (CLAUDE.md rule).
 - **Check.** Every computed figure has an explanation reachable in one step from the figure itself.
 
 ### Perception (Gestalt)
@@ -365,7 +365,7 @@ Status: **Current**. Defined in `src/app/globals.css`: light values in `:root`, 
 | `--amber-text` / `--amber-text-hover` | `#8f5a24` / `#75491c` | `#c98a4f` / `#d4a06a` | Amber as text: links, `.btn-link`, hovered quiet buttons, the selected row title. At least 4.7:1 on `--bg`, `--surface` and `--sunken` in each theme |
 | `--on-amber` | `#fffdf8` | (unchanged) | Text on `--amber-strong` |
 | `--ok` / `--ok-s` | `#4a6741` / `#e9efe6` | `#8fb283` / `#2d372a` | Success foreground / soft background |
-| `--warn` / `--warn-s` | `#8a6d1b` / `#f5eeda` | `#d9a93e` / `#3a3120` | Warning foreground / soft background |
+| `--warn` / `--warn-s` | `#7d6217` / `#f5eeda` | `#d9a93e` / `#3a3120` | Warning foreground / soft background (light value darkened from `#8a6d1b` on 30 November 2026, which measured 4.05:1 on `--sunken`) |
 | `--err` / `--err-s` | `#8b1e1e` / `#f6e7e7` | `#e08c8c` / `#3a2727` | Error foreground / soft background |
 | `--info` / `--info-s` | `#3e5c76` / `#e7edf3` | `#8fb4ce` / `#26313a` | Informational foreground / soft background |
 | `--shadow-sm` | `0 1px 2px rgb(26 17 10 / 8%)` | (unchanged) | Minimal elevation |
@@ -378,7 +378,7 @@ Font tokens (`--font-display`, `--font-body`, `--font-mono`) are listed under Ty
 
 Additional global rules in `globals.css` (**Current**): `:focus-visible` draws a 2 px `--amber` outline with 3 px offset; `::selection` uses Amber at 24% opacity; `caret-color` and `accent-color` follow `--amber`; under `@media (prefers-contrast: more)` both themes set `--line` to `--line-strong`, the overlay scrim darkens to 70% and dialogs and drawers take an `--ink2` border.
 
-The semantic status values are still treated as proposals in the stylesheet header comment ("validate contrast before treating them as normative"). See Open items.
+The semantic status tokens are **normative** (**Current**, 30 November 2026). `tests/regression/status-tokens-contrast.test.mjs` measures, in both themes, each of `--ok`, `--warn`, `--err` and `--info` as text on `--bg`, `--surface`, `--sunken` and its own soft background, and `--ink` and `--ink2` on each soft background; every pair is at least 4.5:1. Worst pairs: light `--warn` on `--sunken` 4.77:1, dark `--ok` on `--ok-s` 5.24:1. The landing page still mirrors the old `--lp-warn` `#8a6d1b` (see Open items).
 
 ### Dark mode
 
@@ -527,9 +527,15 @@ Status: **Current**. The Electron window opens at 1024 px or wider, but the layo
 | Width | Behavior |
 | --- | --- |
 | above 900 px | Fixed sidebar (248 px, or 76 px collapsed) and a one-row header; below 1180 px the header is tightened so it still fits on one row at the 1024 px Electron minimum |
-| 900 px and below | The sidebar becomes a drawer opened by a menu button; the closed drawer is `inert`; Esc, the scrim and navigation close it; window controls are hidden outside Electron; the quick-cash button keeps only its icon |
-| 600 px and below | 16 px side gutters, the header title truncates, the theme selector moves to Settings only, tabs scroll horizontally, dialogs take the full width |
+| 900 px and below | The sidebar becomes a drawer opened by a menu button; the closed drawer is `inert`; Esc, the scrim and navigation close it; window controls are hidden outside Electron; the quick-cash button keeps only its icon; the theme selector moves to Settings only; the `/extratos` account and period filters move into a `Filtrar` panel |
+| 720 px and below | The transaction list on `/extratos` becomes a two-line list (description and amount, then date, account and category), like the budget table |
+| below 600 px (`max-width: 599.98px`) | Phones: 16 px side gutters, actions on one row with the title below, a bottom tab bar replaces the menu button, the full menu opens as a bottom sheet from `Mais`, tabs scroll horizontally, dialogs and the filter panel rise from the bottom. Exactly 600 px (Tablet S) takes the tablet rules, following Material's compact class (below 600 dp) |
 | touch pointers (`pointer: coarse`) | Interactive targets are at least 44 px |
+| no hover (`hover: none`) | Hover highlights are reset so they do not stick to the last tapped item; the sidebar never collapses to icons, because the name of a collapsed item exists only in a hover tooltip; the coloured window buttons always show their symbols |
+| 760 px of height or less, 600 px wide or more | Header 64 px high, tighter top padding, 160 px large illustrations: the first block of a 1366 × 768 laptop, Desktop S and TV S fits the first screen. At 640 px of height the sidebar also takes the compact density |
+| landscape, 500 px of height or less | Phones turned sideways: 56 px header without the context line, 96 px illustrations, dialogs centred and scrolling inside |
+| safe areas | `viewport-fit=cover` with `env(safe-area-inset-*)` on the sidebar, header, content, drawers, phone dialogs and the tab bar, through the `--inset-*` variables in `globals.css` |
+| TV mode (`html.tv`) | See [TV and the 10-foot interface](#tv-and-the-10-foot-interface) |
 
 Rules live in `src/app/globals.css` (the responsive section) and their regression tests in `tests/regression/responsive.test.mjs`. How these ranges map to the twelve viewport classes, and where no rule exists yet, is under [Responsiveness and viewport validation](#responsiveness-and-viewport-validation).
 
@@ -573,42 +579,51 @@ Every interface change is validated at the twelve classes below, in the light th
 
 | Class | Test size | Representative devices | Why this size | Local app CSS that applies | Landing page CSS that applies |
 | --- | --- | --- | --- | --- | --- |
-| Mobile S | 320 × 568 | iPhone SE (1st generation); any 1280 px desktop window at 400% zoom | WCAG 1.4.10 reflow width | ≤ 600 phone rules, ≤ 720 category bars, ≤ 900 drawer | below 560: one column, repository link as icon |
+| Mobile S | 320 × 568 | iPhone SE (1st generation); any 1280 px desktop window at 400% zoom | WCAG 1.4.10 reflow width | Phone rules below 600 (bottom tab bar), ≤ 720 category bars and transaction list, ≤ 900 drawer | below 560: one column, repository link as icon |
 | Mobile M | 390 × 844 | iPhone 12 to 14 class; spot-check 360 × 800 for common Android phones | Among the most used mobile resolutions on StatCounter (August 2026); already the project's phone QA width | Same as Mobile S | below 560 |
 | Mobile L | 414 × 896 | iPhone 11 and XR class, large Android phones | Most used mobile resolution on StatCounter (August 2026) | Same as Mobile S | below 560 |
-| Tablet S | 600 × 960 | 7 to 8 inch Android tablets in portrait | Lower bound of Material's medium class | Exactly 600 still takes the ≤ 600 phone rules; drawer | 560 to 719: two-column pillar grid |
+| Tablet S | 600 × 960 | 7 to 8 inch Android tablets in portrait | Lower bound of Material's medium class | Tablet rules (phone rules end at 599.98 px); drawer; `Filtrar` panel; two-line transaction list | 560 to 719: two-column pillar grid |
 | Tablet M | 768 × 1024 | iPad in portrait | Material medium; already the project's tablet QA width | 601 to 900: drawer, one-row header | 720 to 999: two-column grids, `Seções` menu |
 | Tablet L | 1180 × 820 | iPad Air or 10th-generation iPad in landscape, touch | Material expanded class with a coarse pointer | ≤ 1180 tightened header, fixed sidebar, 44 px targets on touch | 1100 to 1599: header navigation, five-column steps |
 | Desktop S | 1024 × 700 | Electron minimum window; small laptops | Documented Electron minimum | ≤ 1040 single-column grids, ≤ 1180 tightened header, fixed sidebar | 1000 to 1099: three-column grids, header navigation |
 | Desktop M | 1536 × 864 | 1920 × 1080 laptops at 125% scaling | Second most used desktop resolution on StatCounter (August 2026); spot-check 1366 × 768 for short laptop screens | No rule above 1280; content capped at 1440 | 1100 to 1599 |
 | Desktop L | 1920 × 1080 | Full HD monitors | Most used desktop resolution on StatCounter (August 2026) | No rule above 1280; content capped at 1440 | 1600 and above: page width 1440 |
-| TV S | 960 × 540 | 1080p TV browser at a device pixel ratio of 2 | Android TV design canvas (960 × 540 dp) | ≤ 1040 single-column grids, ≤ 1180 tightened header, fixed sidebar in compact density (≤ 640 px of height: 34 px items, every area visible without scrolling; the dense sidebars of Finder, Gmail and Material density −2) | below 1000: `Seções` menu, parallax off |
-| TV M | 1280 × 720 | 720p TV, or 1080p TV at a device pixel ratio of 1.5 | 720p panel resolution; between the Android TV (960 × 540) and tvOS (1920 × 1080) canvases | ≤ 1280: two-column settings grid | 1100 to 1599 |
-| TV L | 1920 × 1080 | 1080p TV at a device pixel ratio of 1; 4K TV at 2 | tvOS layout canvas (1920 × 1080 pt) | Same as Desktop L | 1600 and above |
+| TV S | 960 × 540 | 1080p TV browser at a device pixel ratio of 2 | Android TV design canvas (960 × 540 dp) | ≤ 1040 single-column grids, ≤ 1180 tightened header, fixed sidebar in compact density (≤ 640 px of height: 34 px items, every area visible without scrolling; the dense sidebars of Finder, Gmail and Material density −2); with TV mode, 5% safe area and directional focus | below 1000: `Seções` menu, parallax off |
+| TV M | 1280 × 720 | 720p TV, or 1080p TV at a device pixel ratio of 1.5 | 720p panel resolution; between the Android TV (960 × 540) and tvOS (1920 × 1080) canvases | With TV mode: the TV S geometry scaled by 1.28 (`html.tv` repeats the width and height rules TV S gets from media queries) | 1100 to 1599 |
+| TV L | 1920 × 1080 | 1080p TV at a device pixel ratio of 1; 4K TV at 2 | tvOS layout canvas (1920 × 1080 pt) | With TV mode: the TV S geometry scaled by 1.92; without it, same as Desktop L | 1600 and above |
 
 The StatCounter figures are monthly snapshots read from search results in November 2026 and change every month; review the classes when the leading resolutions change. TV M and TV L share their sizes with desktop sizes on purpose: what makes a TV different is distance and input, not width, so the TV classes are tested with the TV checks below, not only with a resized window.
 
 ### Gaps in the current CSS
 
-Status: **Open**. Recorded here and in [Open items](#open-items); the CSS is not changed by this document.
+Status: the gaps recorded on 21 November 2026 were closed on 30 November 2026 (**Current**); what remains is **Open**.
 
-- **No TV adaptation.** No rule responds to viewing distance or remote input. At TV L the body text is 16 px, about 1.5% of the screen height, below the tvOS minimum of 23 pt on a 1080 pt canvas (about 2.1%); there is no 5% safe-area inset and no directional focus model.
-- **No hover capability query in the local app.** Only `pointer: coarse` exists in `globals.css`. The landing page resets hover states under `@media (hover: none)` (**Current**).
-- **No height-based rule in the local app.** Nothing adapts to short viewports (Desktop S at 700 px, 1366 × 768 laptops, TV S at 540 px, phones in landscape). The landing page tightens the hero at 1000 px and wider when the height is 760 px or less (**Current**).
-- **No safe-area handling in the local app.** `globals.css` does not use `env(safe-area-inset-*)`. The landing page sets `viewport-fit=cover` and keeps `.lp-wrap` and the back-to-top button inside the safe area (**Current**).
-- **Tablet S boundary.** At exactly 600 px the `max-width: 600px` rules apply, so a 600 px tablet gets the phone layout. Decide whether that is intended.
-- **Mobile S only measured automatically.** `pnpm test:e2e` checks horizontal scroll and text below 12 px at 320 px (and every other class) on `/`, `/dashboard`, `/extratos` and `/configuracoes`, in both themes, and passes; no visual review at 320 px is recorded yet.
+- ~~No TV adaptation.~~ TV mode, below.
+- ~~No hover capability query in the local app.~~ `@media (hover: none)` in `globals.css` (Breakpoints of the local app).
+- ~~No height-based rule in the local app.~~ Rules at 760 px of height and for landscape phones up to 500 px of height.
+- ~~No safe-area handling in the local app.~~ `viewport-fit=cover` and the `--inset-*` variables.
+- ~~Tablet S boundary.~~ Phone rules end at 599.98 px, so a 600 px tablet takes the tablet layout (`tests/regression/tablet-s-600-takes-phone-rules.test.mjs`).
+- **Open.** The Mobile S visual review covers the dashboard and `/extratos` only (Visual QA log, 30 November 2026); the other screens are checked only by the automated test at 320 px.
 
 ### TV and the 10-foot interface
 
-Status: **Rule** for validation; **Open** as implementation (see the gaps above). Talentum has no TV build; the TV classes cover a browser or casting on a television.
+Status: **Rule** for validation; **Current** as implementation since 30 November 2026 (TV mode, at the end of this section). Talentum has no TV build; the TV classes cover a browser or casting on a television.
 
 - **Distance.** Android TV assumes about 3 m (10 ft) between viewer and screen; Apple says people sit "often 8 feet or more" away. Text, targets and focus must read from there.
 - **Minimum type size.** Apple's tvOS minimum is 23 pt and default 29 pt on a 1920 × 1080 pt canvas. Express it as a share of the viewport height so it holds at any density: body text at least about 2.7% of the viewport height and no text below about 2.1% (29 px and 23 px at TV L; 15 px and 12 px at TV S).
 - **Safe area.** Keep primary content inside a 5% inset: Android TV uses 48 dp left and right and 27 dp top and bottom on 960 × 540; tvOS uses 80 pt left and right and 60 pt top and bottom on 1920 × 1080. Backgrounds may bleed to the edges.
 - **Focus navigation.** People move with the D-pad (up, down, left, right, select). Every interactive element is reachable that way, focus moves predictably along rows and columns, the focused item is unmistakable from across the room, and focus never moves on its own. Leave space around focusable items so a focused item that grows does not cover its neighbors (HIG, Layout).
 - **No hover, no pointer.** tvOS advises against showing a pointer; anything revealed by hover needs a focus or select equivalent.
-- **Shared screen.** Android TV notes that the TV is a communal device. Financial values on a living-room screen are visible to everyone in the room; a TV layout must offer a way to hide amounts (**Open**).
+- **Shared screen.** Android TV notes that the TV is a communal device. Financial values on a living-room screen are visible to everyone in the room; a TV layout must offer a way to hide amounts (**Current**: `Ocultar valores`, below).
+
+**TV mode (Current, 30 November 2026).** Width cannot tell a TV from a monitor, so TV mode is a preference: **Configurações > Aparência > Modo TV** with `Automático` (default), `Ligado` and `Desligado`, stored in `localStorage` under `talentum:modo-tv`. `Automático` turns it on only when the browser identifies itself as a TV (Tizen, webOS, Android TV, Fire TV, Chromecast, Bravia, Roku, VIDAA, HbbTV), the way YouTube serves its TV interface by user agent. The inline script in `src/app/layout.tsx` adds `html.tv` before the first paint; `src/lib/tv-mode.ts` keeps it sized.
+
+- **Type for 10 feet.** The whole shell is drawn with the TV S geometry (about 1000 × 562 CSS px) and scaled with CSS `zoom` to the screen height: `zoom = height ÷ 562`, never below 1. The smallest text (12 px) lands at 2.1% of the height and body text (16 px) at 2.8%: 23 px and 31 px at TV L, above tvOS's 23 pt minimum and 29 pt default. Because media queries still see the real width, `html.tv` repeats the rules TV S gets from them (single-column grids, the tightened header, the compact sidebar).
+- **Safe area.** 5% on each edge (Android TV 48 × 27 dp on 960 × 540; tvOS 80 × 60 pt on 1920 × 1080), through the same `--inset-*` variables as the phone safe areas; the sidebar, header and content backgrounds bleed to the edges.
+- **Directional focus.** The arrow keys move focus to the nearest focusable item in that direction, preferring items in the same row or column (`src/lib/spatial-navigation.ts`, after the proximity rule of Android focus search and the W3C CSS spatial navigation draft); Enter activates. Text fields keep left and right for the caret and selects keep up and down for their options; with a dialog open only its items count; focus never moves on its own. The focus ring grows to a 3 px Amber outline with a 7 px Amber halo, about 6 px and 13 px on a 1080p TV.
+- **No hover.** TV mode counts as a screen without hover: the sidebar never collapses; the collapse button and the theme selector leave the shell (the theme stays in Settings).
+- **Lock screen.** The vault screens are outside the shell and are not scaled; they keep their own TV-size rule (520 px column). **Open:** scale them in TV mode too.
+- **Hide amounts.** `Ocultar valores`, an eye button in the header of every screen (`bi-eye`, `bi-eye-slash` when pressed, constant label, state in `aria-pressed`), also in **Configurações > Aparência**. It replaces every amount in reais with `••••`, a fixed-length mask that does not reveal the number of digits, because every amount goes through `formatCents`, which reads `data-valores="ocultos"` on `<html>`. The choice is stored under `talentum:ocultar-valores` and applied before the first paint, so no value flashes on load. Toggling redraws the content and overlays: an unsaved form open at that moment is cleared (trade-off recorded under Open items). Reference: the eye beside the balance in Nubank and Itaú, and Revolut's "Hide balances" (observed product; recheck against the current apps before citing in a review). Direction stays visible through the label and colour; screen readers read the mask as bullets. It is a screen-privacy aid, not an access control: the data is still in the page and the backend responses; the vault lock is what protects the data.
 
 ### Pattern catalog: the best form per context
 
@@ -618,15 +633,15 @@ For each pattern: the form per context, what Talentum does today, and the refere
 
 - Desktop and Tablet L: persistent sidebar (Gmail and YouTube on the web; Apple HIG sidebars). **Current:** fixed sidebar above 900 px, collapsible to 76 px.
 - Tablet S and M: the sidebar becomes an off-canvas drawer opened by a menu button (Luke Wroblewski's off-canvas pattern). **Current:** drawer at 900 px and below, `inert` when closed, closes with Esc, scrim and navigation.
-- Mobile: a bottom tab bar for a small number of top-level destinations, visible in every section and with a text label on every tab. Material's navigation bar holds up to five destinations; the HIG says fewer tabs are easier to navigate and advises against overflow tabs. Instagram and YouTube use one. Talentum has seven destinations (`Início` plus six areas), more than a tab bar holds without an overflow tab. **Current:** the drawer is kept on mobile. **Open:** decide whether a bottom bar with the four most used areas plus the drawer would serve better.
-- TV: a top or left menu reached with the D-pad, with content in rows below (tvOS tab bar; Android TV browse and left-overlay templates; Netflix and YouTube TV apps). **Open:** not implemented.
+- Mobile: a bottom tab bar for a small number of top-level destinations, visible in every section and with a text label on every tab. Material's navigation bar holds up to five destinations; the HIG says fewer tabs are easier to navigate and advises against overflow tabs. Instagram and YouTube use one. Talentum has seven areas plus `Início`, more than a tab bar holds. **Current (30 November 2026):** below 600 px a bottom tab bar with `Dashboard`, `Extratos`, `Conciliação` and `Mais`; `Mais` opens the full menu (brand to `Início`, active account, the seven areas, quick import, settings) as a bottom sheet above the bar, which stays visible and closes it again; Esc and the scrim also close it. Four slots, not five: at 320 px each slot is 78 px wide, which keeps `Conciliação` whole at 12 px. The menu button leaves the phone header. References: Material navigation bar (three to five destinations), Apple HIG tab bars, and the bottom bars with a last `Mais`/`Menu` item in the Itaú and Banco do Brasil apps (observed product). Deviation: the HIG advises against a `More` tab; Talentum keeps one because otherwise four areas would be reachable only from `Início`.
+- TV: a top or left menu reached with the D-pad, with content in rows below (tvOS tab bar; Android TV browse and left-overlay templates; Netflix and YouTube TV apps). **Current:** in TV mode the left sidebar stays fixed and every item is reached with the arrow keys.
 
 **Filters and period selectors.**
 
 - Desktop: filters visible inline beside the results as segmented controls, chips or selects, so each change shows its effect at once.
 - Tablet and mobile: one labeled `Filtrar` button with a count of active filters opens a sheet (bottom sheet on phones, side drawer on tablets) with `Limpar` and an apply button that states the result, such as `Ver 42 lançamentos`. NN/g found that filters on a separate page hide their effect on the results; an overlay on the same screen keeps the context (Amazon and eBay mobile, cited by NN/g). One or two high-value filters can stay as a horizontally scrolling chip row above the list (Google Maps category chips).
 - TV: filters as a focusable row at the top of the content.
-- **Current:** the header uses segmented buttons that drop their text labels at 1180 px and below, keeping the icons; tabs scroll horizontally at 600 px and below. **Open:** no sheet-based filter pattern exists yet; build it the first time a screen has more than two filters.
+- **Current:** the header uses segmented buttons that drop their text labels at 1180 px and below, keeping the icons; tabs scroll horizontally below 600 px. `/extratos` (30 November 2026): the description search stays visible at every width (Gmail; banking statements); account and period sit inline beside it above 900 px and apply at once; at 900 px and below they move into a panel opened by `Filtrar` with the count of active filters, a side drawer on tablets and a bottom sheet on phones, with `Limpar filtros` and an apply button that states the result, `Ver 42 lançamentos`, counted by the backend before applying. `/historico` keeps its two filters inline at every width on purpose: two selects show their effect at once and fit a phone.
 
 **Tables and financial lists.**
 
@@ -634,7 +649,7 @@ For each pattern: the form per context, what Talentum does today, and the refere
 - Tablet: keep the table but drop low-priority columns to an expandable row or a detail view (prioritized columns).
 - Mobile: a list, one row per transaction: description and amount on the first line, date or category on the second, grouped under date headings. This is how mainstream banking apps (for example Nubank and Itaú) present a statement (observed product). NN/g: on phones, only about two columns of wordy content fit; horizontal scrolling is acceptable only for large comparison tables, with a visible cue and a frozen first column.
 - TV: read-only summaries, not dense tables.
-- **Current:** the category bar table lets its row labels wrap and its tracks take the full width at 720 px and below. **Open:** the transaction list does not exist yet; build it with the mobile pattern above from the start.
+- **Current:** the category bar table lets its row labels wrap and its tracks take the full width at 720 px and below. The `/extratos` transaction table becomes a two-line list at 720 px and below (description and amount, then date, account and category); above that, amounts and dates never wrap. **Open:** grouping the list under date headings.
 
 **Charts.**
 
@@ -655,7 +670,7 @@ For each pattern: the form per context, what Talentum does today, and the refere
 - Desktop: a centered modal for short, focused tasks.
 - Mobile: a full-width or full-screen sheet with a visible close button at the top. The HIG uses a full-height sheet for content creation such as composing in Mail and Messages, and advises one sheet at a time; NN/g warns against stacked sheets and against relying on the grabber or swipe alone to close. Swipe down to dismiss is supported in addition to the button, and asks for confirmation when there are unsaved changes (HIG).
 - TV: a center overlay for decisions only (Android TV center-overlay template).
-- **Current:** dialogs take the full width at 600 px and below; drawers enter from their edge.
+- **Current:** dialogs take the full width below 600 px; drawers enter from their edge; the `/extratos` filter panel and the phone menu rise from the bottom as sheets.
 
 **Touch targets and gestures.**
 
@@ -665,25 +680,29 @@ For each pattern: the form per context, what Talentum does today, and the refere
 **Hover-only interactions.**
 
 - Never put information or actions behind hover alone. Tooltips also open on focus and on tap; row actions shown on hover on the desktop are always visible, or reachable from a menu button, on touch and TV.
-- **Open:** there is no `hover: none` rule to enforce this (see the gaps above).
+- **Current:** `@media (hover: none)` resets sticky hover highlights, keeps the sidebar expanded and shows the window-button symbols (`tests/regression/hover-only-affordances-on-touch.test.mjs`).
 
 **Density.**
 
 - Desktop: compact rows and more columns for scanning.
 - Touch: taller rows and more spacing for targets.
 - TV: few items per screen, large and spaced for focus growth (tvOS grids keep at least 40 pt between items).
-- **Current:** density changes only through the coarse-pointer target rule.
+- **Current:** the coarse-pointer target rule, the compact sidebar at 640 px of height and in TV mode, and the short-viewport rules.
 
 **Typography scale.**
 
 - Phone to desktop: the same type scale (Typography); reading width stays at 55–75 characters. Never scale body text below 16 px on phones.
-- TV: scale relative to the viewport height as described under TV and the 10-foot interface (**Open**).
+- TV: scale relative to the viewport height as described under TV and the 10-foot interface (**Current**, TV mode).
 
 ### Reference products by pattern
 
 | Pattern | Reference products or guidelines | Basis |
 | --- | --- | --- |
 | Bottom tab bar on phones, up to five labeled destinations | Apple HIG tab bars; Material navigation bar; Instagram, YouTube | Guideline; observed product |
+| Bottom bar whose last item opens the full menu (`Mais`) | Itaú and Banco do Brasil apps; Material navigation bar with a modal drawer | Observed product; guideline |
+| Eye button that hides every balance and amount, remembered between sessions | Nubank and Itaú (eye beside the balance); Revolut "Hide balances" | Observed product |
+| TV interface chosen by user agent | YouTube on TV browsers | Observed product |
+| Disclosure that opens a breakdown in place | WAI-ARIA Authoring Practices, Disclosure pattern; "Ver detalhes" in banking apps | Guideline; observed product |
 | Sidebar on wide screens that collapses or becomes a drawer | Apple HIG (tab bar adapts to sidebar); Material navigation rail; Gmail and YouTube on the web | Guideline; observed product |
 | Off-canvas drawer for secondary navigation | Luke Wroblewski, multi-device layout patterns | Pattern literature |
 | Filters in an overlay on the results screen | NN/g mobile faceted search (Amazon, eBay) | Research |
@@ -840,6 +859,8 @@ Implemented in `src/app/globals.css`:
 | Overlay scrim | Fade in, 200 ms ease-out |
 | Dialog | Emerges in place (8 px rise, 0.98 scale), 240 ms `cubic-bezier(0.16, 1, 0.3, 1)` |
 | Drawer | Enters from its edge (24 px), 260 ms `cubic-bezier(0.16, 1, 0.3, 1)` |
+| Bottom sheets (phone menu from `Mais`, `/extratos` filters) | Rise from the bottom edge, 260 ms `cubic-bezier(0.16, 1, 0.3, 1)` |
+| `Entender o cálculo` chevron | Turns 180° in 160 ms ease-out when the breakdown opens |
 
 Under `prefers-reduced-motion: reduce`, all transitions and animations are disabled globally and the press scale is removed.
 
@@ -874,10 +895,11 @@ Status: **Rule** (guidance).
 - Keep labels concise and set them in Montserrat.
 - Indicate the active location with Classical Amber and at least one non-color cue.
 - Keep navigation placement stable across views.
+- On phones (below 600 px) the bottom tab bar is also Ebony, with the same Amber mark on the active item, placed at its top edge (**Current**, 30 November 2026).
 
 ### Header and window controls
 
-The profile and, on Linux, the window controls share the header. The theme selector has its own width, arrow and hit area so the native control does not overlap it.
+The profile and, on Linux, the window controls share the header. The theme selector has its own width, arrow and hit area so the native control does not overlap it; it leaves the header at 900 px and below and in TV mode (Settings keeps it). The first header action is `Ocultar valores` (eye icon, see [TV and the 10-foot interface](#tv-and-the-10-foot-interface)).
 
 **Window controls** (**Current**, 2026-11-21; `electron/window-chrome.cjs`, `src/components/window-controls.tsx`, `src/lib/window-layout.ts`). Each system keeps the controls people already use there (Jakob's law):
 
@@ -1046,6 +1068,8 @@ On the landing page the native scrollbar is hidden, with no track, buttons or ar
 - Support text zoom up to 200% and responsive reflow without loss of functionality.
 - Respect `prefers-reduced-motion` and `prefers-contrast: more`.
 - Touch targets are at least 44 px on coarse pointers.
+- Nothing depends on hover: `@media (hover: none)` and TV mode keep every name and symbol visible without a pointer.
+- Disclosures (`Entender o cálculo`) are buttons with `aria-expanded` and `aria-controls`; toggles with a fixed label (`Ocultar valores`) carry their state in `aria-pressed`.
 
 ## UX writing and copy
 
@@ -1205,22 +1229,24 @@ Status: **Current**.
 ## Open items
 
 - **Open — LP parallax exception.** The motion rule forbids parallax, but the landing page uses scroll parallax and pointer drift/tilt (`apps/web/src/components/lp/motion.tsx`, `lp.css`), disabled when columns stack and under reduced motion. It is recorded here as a Current LP-only exception; the maintainer should confirm it (or remove the parallax) and, if kept, record the rationale in an ADR.
-- **Open — semantic status token ratification.** `--ok`, `--warn`, `--err`, `--info` and their soft backgrounds exist in both themes, but the `globals.css` header still calls them proposals pending contrast validation. Validate all combinations in both themes and then mark them normative.
+- ~~**Open — semantic status token ratification.**~~ **Resolved 2026-11-30:** measured in both themes and marked normative; light `--warn` darkened to `#7d6217` (Local app tokens).
+- **Open — LP warning token.** `apps/web/src/styles/lp.css` still uses `#8a6d1b` for `--lp-warn` (and one literal), which fails 4.5:1 on the app's `--sunken`; check it against the LP's own surfaces and align it with `#7d6217` in an LP change.
 - **Open — categorical chart palette.** The eight-slot categorical palette is not ratified (dashboard decision in [PRODUCT.md](PRODUCT.md)).
 - **Open — LP hover token divergence.** `--lp-amber-hover` is `#8a5629` while the app's `--amber-hover` is `#9f6533`, although `lp.css` says the tokens mirror each other. Decide whether the divergence is intended (AA on the LP) and align or document it.
-- **Open — orphan stylesheet.** `src/app/styles.css` is tracked but not imported anywhere; it defines unrelated tokens (`--background`, `--foreground`, `--accent`, `--muted`) and styles (system-ui font, 1.25rem radius, uppercase eyebrow) that contradict this system. Confirm it is dead and remove it, or document its purpose.
+- ~~**Open — orphan stylesheet.**~~ **Resolved 2026-11-30:** `src/app/styles.css` was imported nowhere and was removed; `tests/regression/orphan-stylesheet.test.mjs` requires every sheet in `src/app` to be imported.
 - **Open — LP `Início` screenshot caption.** The LP screenshot and caption still describe indicators showing zero, which no longer matches the dashboard's empty state; replacement awaits a maintainer decision.
 - ~~**Planned — `nova-versao` illustration.**~~ **Resolved 2026-11-20:** rendered by the update notice in both themes.
-- **Open — TV adaptation.** No CSS responds to TV viewing distance or remote input: no type scaling relative to viewport height, no 5% safe-area inset, no directional focus model, no way to hide amounts on a shared screen. See Responsiveness and viewport validation.
-- **Open — hover capability (local app).** Only `pointer: coarse` is handled in `globals.css`; add a `hover: none` rule (or equivalent) so no affordance depends on hover on touch and TV. The landing page already has one.
-- **Open — short viewports (local app).** No height-based rule exists in `globals.css` for 700 px desktops, 1366 × 768 laptops, TV S (540 px) or phones in landscape. The landing page has one for its hero.
-- **Open — safe-area insets (local app).** `globals.css` does not use `env(safe-area-inset-*)`; the landing page does.
-- **Open — 600 px boundary.** A 600 px tablet takes the phone rules because `max-width: 600px` includes 600; confirm or change.
-- **Open — Mobile S visual review.** The automated checks pass at 320 px; a visual review of every screen at that width is not recorded yet.
-- **Open — mobile navigation pattern.** Seven destinations exceed a bottom tab bar; decide whether a bar with the most used areas plus the drawer would serve phones better than the drawer alone.
-- **Open — mobile filter and transaction-list patterns.** No sheet-based filter and no transaction list exist yet; build them with the catalog patterns.
-- **Open — copy audit.** Visible strings in `src/components/demo-pages.tsx` and `src/components/overlays.tsx` use jargon forbidden by the UX writing rules (`backend`, `ID`, `SQLite`, `persistidas`, `onboarding`) and `banco local`, which reads as a local bank; one empty state says `transações` instead of `lançamentos`; `Lote` and `Desfazer lote` may be clearer as `importação`. Rewrite them in a dedicated change with tests updated.
-- **Open — calculation explanation.** The layout guide defines `Entender o cálculo` for derived figures, but the dashboard does not render it next to `Saldo Livre de Risco`.
+- ~~**Open — TV adaptation.**~~ **Resolved 2026-11-30:** TV mode and `Ocultar valores` ([TV and the 10-foot interface](#tv-and-the-10-foot-interface)). Still open there: the lock screens are not scaled in TV mode, and no real TV browser was tested (Playwright only).
+- **Open — `Ocultar valores` clears unsaved forms.** Toggling redraws the content so every amount passes through the mask again; a form open at that moment loses what was typed. A fix needs every amount rendered through a component that subscribes to the choice instead of the `formatCents` string.
+- ~~**Open — hover capability (local app).**~~ **Resolved 2026-11-30:** `@media (hover: none)`.
+- ~~**Open — short viewports (local app).**~~ **Resolved 2026-11-30:** rules at 760 px of height and for landscape phones.
+- ~~**Open — safe-area insets (local app).**~~ **Resolved 2026-11-30:** `viewport-fit=cover` and the `--inset-*` variables. Not yet seen on a device with a notch.
+- ~~**Open — 600 px boundary.**~~ **Resolved 2026-11-30:** phone rules end at 599.98 px (Material compact class).
+- **Open — Mobile S visual review.** Done for the dashboard and `/extratos` on 30 November 2026; the other screens are covered only by the automated checks at 320 px.
+- ~~**Open — mobile navigation pattern.**~~ **Resolved 2026-11-30:** bottom tab bar with three areas and `Mais` below 600 px (pattern catalog, Navigation).
+- **Open — transaction list by date.** The `/extratos` filters and the two-line list on phones are **Current** (30 November 2026); grouping the rows under date headings is still open.
+- ~~**Open — copy audit.**~~ **Resolved 2026-11-30** for every component in `src/components/` (`tests/regression/jargon-in-local-app-copy.test.mjs` now reads all of them and also rejects `lote`, `local-first` and `open-source`): `perfil local, criado no onboarding` became `perfil deste computador, criado no primeiro acesso`, `banco local` became `seus dados` or `neste computador`, and `Lote` became `Importação`.
+- ~~**Open — calculation explanation.**~~ **Resolved 2026-11-30:** `Entender o cálculo` on the dashboard verdict.
 - **Open — Dashboard and Invest labels.** Both navigation labels are English or truncated words in a pt-BR interface; decide whether to keep them as product names or translate them.
 - **Open — licensing of generated illustrations.** The state illustrations already in the app and on the landing page were generated with Gemini and vectorized, so they already ship. Confirm that Gemini's terms of use allow them in an open-source project and record the result here before the first public installer release; if the terms do not allow it, replace them. New illustrations may follow the sourcing process meanwhile, and each one adds to what must be replaced if the answer is no.
 
@@ -1440,3 +1466,61 @@ Layout and craft:
 Validation: the twelve viewport classes with the operating system in light and dark mode (24 renders, Playwright): no horizontal scroll, motto in two lines, film centred in the column, no text below 13 px, no console error. Through the Claude in Chrome extension on `127.0.0.1:3100`: the film starts muted in view, pauses when it leaves, resumes when it returns, stays paused after the person pauses it; section navigation, the screenshot tabs with the new caption, the seven areas and the three-column principles. Reduced motion (Playwright): the film stays on its poster. The extension window cannot be narrowed to phone width.
 
 taste-skill inspector, before → after: FAIL 2 → 1, WARN 4 → 4. Fixed: the row of icon cards; the four-line motto and the type-size count are gone from the list. Remaining and accepted: `few-pictures` counts 3 because the carousel's lazy screenshots are not loaded at inspection time (the page carries six raster pictures: the film, four screenshots and the LUT preview); `statement-length` for the name quote (4 lines at 28 px); `mixed-font-headline` for the italic Latin word *Talentum*, the convention for foreign words; the parchment palette is the brand's; the plate carousel's off-screen slides still read as an "empty middle".
+
+### Landing page community: rules, decisions and appeals, 30 November 2026
+
+Scope: the new `/comunidade/regras` (policy, Read mode), `/comunidade/revisoes` (the author's moderation decisions with the appeal form) and the `Pedidos de revisão` tab of `/comunidade/moderacao`, plus the changed `/comunidade`, `/comunidade/[postId]` and `/comunidade/nova`. Method: `impeccable` (in-world extension of the existing LP system; no new visual world), `emil-design-eng` (no new motion: the appeal form reuses the 180 ms `@starting-style` entrance of `.lp-disclosure`), `taste-skill` for a section inside an existing system (no draw; house rules applied). Pattern references: Instagram and Facebook "Account Status" (removed content listed with the cited rule and one "disagree with decision" action), Reddit's removal notice visible only to the author, GitHub Community Guidelines for the policy structure, Material scrollable tabs and Gmail-style counts for the moderation queues.
+
+Rendering: production build of `apps/web` against the real Worker running in process over an in-memory D1 with the real migrations and synthetic people and posts (no Chrome extension, no real data). Seven pages at the twelve viewport classes with the operating system in light and in dark mode (168 renders, Playwright), plus the opened forms at 320 and 1536 px: every page `200`, no horizontal scroll, no text below 12 px, no console errors. The LP keeps one fixed appearance, so dark mode changed nothing, as intended.
+
+Defects found and fixed:
+
+- The inner-page header is ebony, but the shell navigation used the page's dark inks: the current link ("Comunidade") was ebony on ebony and the phone `Menu` button was invisible. Pre-existing on every inner LP page; fixed test-first (`tests/regression/lp-shell-nav-invisible-on-dark-header.test.mjs`).
+- At 320 px the two moderation tabs wrapped onto two lines each; `.lp-tabs` is now one scrollable row.
+- The rule select's placeholder was cut at 320 px; the requirement moved into the label.
+- A rate-limited moderation queue said "the service did not respond"; it now says there were too many requests and to wait.
+
+Remaining and reported, not fixed here: a hidden or closed post shows "(editada)" because moderation transitions update `updated_at` (pre-existing); the `Escrever sugestão` button on `/comunidade` inherits the underline of links in `.lp-page-head` (pre-existing); the rate-limited `/comunidade` list still says the service did not respond (pre-existing copy).
+
+### Local app context adaptation, 30 November 2026
+
+Scope: the local-app Open items that did not need the maintainer. Hover-free screens, short viewports, safe areas, the 600 px boundary, TV mode with `Ocultar valores`, `Entender o cálculo` on the dashboard verdict, the copy audit of `demo-pages.tsx` and `overlays.tsx` (plus the same jargon in `dashboard.tsx`, `statements.tsx` and `app-shell.tsx`), removal of the orphan `src/app/styles.css`, ratification of the status tokens, the bottom tab bar on phones and the `/extratos` filters. Method: `impeccable` (context, critique against the craft floor, `detect` with no findings); Playwright renders on the isolated server (port 3225) with synthetic data only, at the twelve classes in both themes, of `/dashboard` with `Entender o cálculo` open and of `/extratos` (48 renders), plus interaction renders: `Mais` at Mobile S, the filter panel at Mobile S, Mobile M and Tablet M, `Ocultar valores` at Mobile M and Desktop M, and arrow-key focus at TV L. Evidence in `temp/qa-2026-11-30/` (ignored).
+
+Defects found and fixed, each with a regression test written first and seen failing:
+
+- A 600 px tablet took the phone layout (`tablet-s-600-takes-phone-rules.test.mjs`).
+- Light `--warn` measured 4.05:1 on `--sunken` and 4.23:1 on `--warn-s` (`status-tokens-contrast.test.mjs`).
+- Jargon in visible copy: `backend`, `ID`, `SQLite`, `banco local`, `transações`, `perfil local` (`jargon-in-local-app-copy.test.mjs`).
+- On touch screens the collapsed sidebar named its items only in hover tooltips, and the coloured window buttons showed their symbols only on hover (`hover-only-affordances-on-touch.test.mjs`).
+- `src/app/styles.css` was imported nowhere (`orphan-stylesheet.test.mjs`).
+
+Found while rendering and fixed in the same change: the transaction table wrapped amounts onto two lines at 600 px (`R$` above `-187,90`) and ran the date into the description; on phones the first list layout squeezed the description to one letter per line (a forced line break now separates description and amount from the rest); the filter panel opened under the tab bar on phones; its two buttons wrapped their labels at 320 px; the header title read `Dash…` at Tablet S until the theme selector left the tablet header; the `Abrir obrigações` button stretched across the alert card.
+
+| Class | Size | Light theme | Dark theme | Notes |
+| --- | --- | --- | --- | --- |
+| Mobile S | 320 × 568 | Pass | Pass | Tab bar labels whole; `Mais` sheet scrolls inside; filter actions stacked |
+| Mobile M | 390 × 844 | Pass | Pass | Filter sheet above the tab bar; amounts masked when hidden |
+| Mobile L | 414 × 896 | Pass | Pass | |
+| Tablet S | 600 × 960 | Pass | Pass | Tablet header (menu button), two-line transaction list |
+| Tablet M | 768 × 1024 | Pass | Pass | Filter panel as a side drawer with `Ver 8 lançamentos` |
+| Tablet L | 1180 × 820 | Pass | Pass | Touch: no collapse button, sidebar expanded |
+| Desktop S | 1024 × 700 | Pass | Pass | 64 px header from the short-viewport rule |
+| Desktop M | 1536 × 864 | Pass | Pass | Inline filters; `Entender o cálculo` open |
+| Desktop L | 1920 × 1080 | Pass | Pass | |
+| TV S | 960 × 540 | Pass | Pass | TV mode: 5% inset, compact sidebar |
+| TV M | 1280 × 720 | Pass | Pass | TV mode: zoom 1.28, smallest text 15.4 px (2.1%) |
+| TV L | 1920 × 1080 | Pass | Pass | TV mode: zoom 1.92, focus ring and halo legible, arrows move focus |
+
+No render scrolled sideways and none logged a console error or warning. Not covered: a real TV browser, a phone with a notch (safe areas were checked in code and with zero insets only), phones in landscape (rule checked in code), the lock screens in TV mode (not scaled, Open), screens other than the dashboard and `/extratos` beyond the automated checks, and manual testing through the Claude in Chrome extension, which this session did not use.
+
+### Integration and manual test, 30 November 2026
+
+Scope: the seven work packages of the "complete the system" request, integrated into one tree, then used by hand in Chrome on the isolated server (`pnpm test:manual`, synthetic data only): unlock with a wrong and then the right password, the account list and form before the first access, the first-access profile step, a new account with an invalid and then a valid balance (double-clicked), `Lançar dinheiro` (double-clicked), the dashboard with `Entender o cálculo` and `Ocultar valores`, Configurações (Modo TV, `Ocultar valores` kept in step with the eye button, beta and stable update channel), a new card with invalid and then valid last digits (double-clicked), `Bloquear agora` and a keyboard-only unlock. Both themes in Chrome at desktop size; Mobile M, Tablet S and TV M (TV mode on) rendered with Playwright in both themes on `/dashboard`, `/extratos` (with the filter sheet open on the phone) and `/contas`: no sideways scroll, no console error or warning. Each double-click created exactly one record.
+
+Defects found and fixed, each with a regression test written first and seen failing:
+
+- Before the first access, `Contas` showed "Nenhuma conta cadastrada" and sent the person to a form that could not save: the API answers writes without a profile with `200 { hasProfile: false }`, and the form showed "A conta não pôde ser criada." with no reason. The list and the form now show `Configure o perfil antes das contas` with `Configurar perfil`, and the import wizard's quick form says why (`new-account-dead-end-without-profile.test.mjs`).
+- The header's profile button showed a fixed `--` and a down arrow that promised a menu on a plain link; it now shows a person icon and no arrow (`profile-button-placeholder-and-false-menu.test.mjs`).
+- Jargon outside the audited files: `backend local` on the first-access screen, `perfil local, criado no onboarding` in planning, cards, goals, debts and net worth, `banco local` in error states, `Lote` in the import screens, `local-first e open-source` under Sobre (`jargon-in-local-app-copy.test.mjs`, now over every component).
+
+Not covered by hand: phone and tablet sizes in Chrome itself (the window manager kept the window maximised; those classes were rendered with Playwright and are covered by `tests/e2e/viewports.spec.ts`), a real TV browser, the desktop package. Open: writes without a profile still answer `200 { hasProfile: false }` instead of an error status; every client handles it, but a `409` with a `PROFILE_REQUIRED` code would make the contract explicit.

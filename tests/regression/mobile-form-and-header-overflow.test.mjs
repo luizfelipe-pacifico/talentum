@@ -22,7 +22,7 @@ test('no celular a coluna do formulário não cresce com o texto do campo', asyn
 
 test('no celular o título da página fica inteiro, abaixo das ações', async () => {
   const source = await css();
-  const block = source.match(/@media \(max-width: 600px\) \{ \.topbar \{ flex-wrap: wrap; \}(.*?)\}\s*\}/)?.[1] ?? '';
+  const block = source.match(/@media \(max-width: 599\.98px\) \{ \.topbar \{ flex-wrap: wrap; \}(.*?)\}\s*\}/)?.[1] ?? '';
   assert.match(block, /\.topbar-heading \{[^}]*order: 2;[^}]*flex: 1 1 100%;/);
   assert.match(block, /\.topbar-heading \.page-title \{[^}]*white-space: normal;/);
 });
